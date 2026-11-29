@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/lib/actions";
 
-export default function Nav() {
+export default function Nav({ isAdmin = false }: { isAdmin?: boolean }) {
   const path = usePathname();
   const cur = (p: string) => (p === "/" ? path === "/" : path.startsWith(p)) ? "page" : undefined;
   return (
@@ -16,6 +16,11 @@ export default function Nav() {
       <Link href="/history" className="tab" aria-current={cur("/history")}>
         <span aria-hidden>📅</span> היסטוריה
       </Link>
+      {isAdmin && (
+        <Link href="/admin" className="tab" aria-current={cur("/admin")} aria-label="ניהול משתמשים">
+          <span aria-hidden>👥</span><span className="tab-text"> ניהול</span>
+        </Link>
+      )}
       <form action={logoutAction}>
         <button className="tab out" aria-label="התנתקות">יציאה</button>
       </form>

@@ -244,3 +244,34 @@ table.prog td.n { text-align: end; font-variant-numeric: tabular-nums; white-spa
   .ex-top > .grow { min-width: calc(100% - 96px); }
   .ex-top > :last-child:not(.grow):not(.demo-btn) { width: 100%; display: flex; align-items: center; justify-content: space-between; }
 }
+
+/* profile switcher (guardian ↔ child) */
+.profiles {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px max(4vw, 14px); background: var(--iron2); color: #c4d0e6; font-size: 14px;
+}
+.profiles-label { margin-inline-end: 2px; }
+.pchip {
+  min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #3a5684;
+  background: transparent; color: #fff; cursor: pointer; font-weight: 500;
+}
+.pchip[aria-pressed="true"] { background: var(--hot); border-color: var(--hot); font-weight: 700; }
+.pchip:disabled { opacity: .7; cursor: progress; }
+@media (max-width: 460px) {
+  .nav .tab-text { display: none; }
+  .nav { gap: 2px; }
+  .nav .brand { font-size: 17px; white-space: nowrap; }
+  .nav a.tab, .nav button.tab { padding: 0 9px; white-space: nowrap; }
+}
+
+/* admin */
+.u-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.u-head h2 { margin: 0; font-size: 20px; }
+.u-flags { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.u-flags .chip { margin: 0; }
+.u-forms { display: grid; gap: 10px; }
+.inline-form { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.inline-form .f { flex: 1 1 160px; }
+.mcp-url { display: grid; gap: 6px; padding: 10px; border: 1.5px dashed var(--hot); border-radius: 12px; font-size: 13px; }
+.mcp-url code { direction: ltr; text-align: left; word-break: break-all; font-size: 12.5px; }
+.ok { color: #1a9a5a; font-weight: 500; }

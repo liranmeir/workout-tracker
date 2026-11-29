@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "./db";
 import { sessions, setLogs, weightLogs, workouts } from "./schema";
-import { requireUser, signIn, signOut } from "./auth";
+import { requireAdmin, requireUser, signIn, signOut, switchProfile } from "./auth";
+import { createUser, regenerateMcpKey, setGuardian, setUserPassword } from "./admin";
 import { ownsSession, ownsWorkout } from "./access";
 import { upsertWorkout, type WorkoutInput } from "./workouts";
 import { restartSessionClock } from "./sessions";
@@ -125,4 +126,62 @@ export async function archiveWorkout(workoutId: number) {
   await db().update(workouts).set({ archived: true }).where(eq(workouts.id, workoutId));
   revalidatePath("/");
   redirect("/");
+}
+
+/* ---------- profiles ---------- */
+
+export async function switchProfileAction(userId: number) {
+  await switchProfile(userId);
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
+/* ---------- admin ---------- */
+
+type AdminState = { error?: string; ok?: string } | null;
+
+const toId = (v: FormDataEntryValue | null) => {
+  const n = Number(v);
+  return v != null && v !== "" && Number.isInteger(n) ? n : null;
+};
+
+export async function adminCreateUser(_: AdminState, form: FormData): Promise<AdminState> {
+  await requireAdmin();
+  const res = await createUser({
+    username: String(form.get("username") ?? ""),
+    name: String(form.get("name") ?? ""),
+    password: String(form.get("password") ?? ""),
+    guardianId: toId(form.get("guardianId")),
+  });
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/admin");
+  return { ok: "המשתמש נוצר" };
+}
+
+export async function adminSetPassword(_: AdminState, form: FormData): Promise<AdminState> {
+  await requireAdmin();
+  const userId = toId(form.get("userId"));
+  if (userId == null) return { error: "משתמש לא נמצא" };
+  const res = await setUserPassword(userId, String(form.get("password") ?? ""));
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/admin");
+  return { ok: "הסיסמה עודכנה" };
+}
+
+export async function adminSetGuardian(_: AdminState, form: FormData): Promise<AdminState> {
+  await requireAdmin();
+  const userId = toId(form.get("userId"));
+  if (userId == null) return { error: "משתמש לא נמצא" };
+  const res = await setGuardian(userId, toId(form.get("guardianId")));
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/admin");
+  return { ok: "נשמר" };
+}
+
+/** Returns the new key once; the page shows it as a full MCP URL. */
+export async function adminRegenerateMcp(userId: number) {
+  await requireAdmin();
+  const key = await regenerateMcpKey(userId);
+  revalidatePath("/admin");
+  return key;
 }
