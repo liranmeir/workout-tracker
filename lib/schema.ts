@@ -9,18 +9,24 @@ import {
   primaryKey,
   index,
   uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-// Credentials are not stored here: APP_PASSWORD_<USERNAME> / MCP_SECRET_<USERNAME> env vars (see lib/users.ts).
+// Credentials are stored hashed; users without a hash fall back to env vars (see lib/users.ts).
 export const users = pgTable(
   "users",
   {
     id: serial("id").primaryKey(),
     username: text("username").notNull(),
     name: text("name").notNull(),
+    passwordHash: text("password_hash"),
+    mcpKeyHash: text("mcp_key_hash"),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    // A guardian (parent) can switch to this user's profile without their password.
+    guardianId: integer("guardian_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("users_username_idx").on(t.username)],
+  (t) => [uniqueIndex("users_username_idx").on(t.username), uniqueIndex("users_mcp_key_idx").on(t.mcpKeyHash)],
 );
 
 export const workouts = pgTable("workouts", {
