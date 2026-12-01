@@ -1,14 +1,14 @@
 "use server";
 
-import { and, eq, gt, isNull, desc } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "./db";
-import { sessions, setLogs, weightLogs, workouts } from "./schema";
+import { sessions, workouts } from "./schema";
 import { requireUser, signIn, signOut } from "./auth";
 import { ownsSession, ownsWorkout } from "./access";
 import { upsertWorkout, type WorkoutInput } from "./workouts";
-import { restartSessionClock } from "./sessions";
+import { findOrCreateSession, finishSessionAt, restartSessionClock, setSessionWeight, setSetDone } from "./sessions";
 
 /* ---------- auth ---------- */
 
@@ -37,52 +37,23 @@ async function requireWorkout(workoutId: number) {
 
 export async function startSession(workoutId: number) {
   await requireWorkout(workoutId);
-  // Resume an unfinished session from the last 12 hours instead of opening a new one.
-  const since = new Date(Date.now() - 12 * 3600_000);
-  const [open] = await db()
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(and(eq(sessions.workoutId, workoutId), isNull(sessions.finishedAt), gt(sessions.startedAt, since)))
-    .orderBy(desc(sessions.startedAt))
-    .limit(1);
-  const id =
-    open?.id ??
-    (await db().insert(sessions).values({ workoutId }).returning({ id: sessions.id }))[0].id;
+  const id = await findOrCreateSession(workoutId);
   redirect(`/sessions/${id}`);
 }
 
 export async function toggleSet(sessionId: number, exerciseId: number, setIndex: number, done: boolean) {
   await requireSession(sessionId);
-  if (done) {
-    await db().insert(setLogs).values({ sessionId, exerciseId, setIndex }).onConflictDoNothing();
-  } else {
-    await db()
-      .delete(setLogs)
-      .where(and(eq(setLogs.sessionId, sessionId), eq(setLogs.exerciseId, exerciseId), eq(setLogs.setIndex, setIndex)));
-  }
+  await setSetDone(sessionId, exerciseId, setIndex, done);
 }
 
 export async function saveWeight(sessionId: number, exerciseId: number, weight: string) {
   await requireSession(sessionId);
-  const n = Number(weight.replace(",", "."));
-  if (weight.trim() === "" || !Number.isFinite(n) || n < 0) {
-    await db()
-      .delete(weightLogs)
-      .where(and(eq(weightLogs.sessionId, sessionId), eq(weightLogs.exerciseId, exerciseId)));
-    return;
-  }
-  await db()
-    .insert(weightLogs)
-    .values({ sessionId, exerciseId, weight: String(n) })
-    .onConflictDoUpdate({
-      target: [weightLogs.sessionId, weightLogs.exerciseId],
-      set: { weight: String(n), updatedAt: new Date() },
-    });
+  await setSessionWeight(sessionId, exerciseId, weight);
 }
 
 export async function finishSession(sessionId: number) {
   await requireSession(sessionId);
-  await db().update(sessions).set({ finishedAt: new Date() }).where(eq(sessions.id, sessionId));
+  await finishSessionAt(sessionId);
   revalidatePath("/");
   revalidatePath("/history");
   redirect("/history");
