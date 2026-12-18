@@ -5,6 +5,8 @@ import { finishSession, reopenSession, restartTimer, saveWeight, toggleSet } fro
 import { fmtWeight } from "@/lib/days";
 import { fmtClock as fmt, parseCues, parseTimed, progress } from "@/lib/tracker";
 import ExerciseDemo from "./ExerciseDemo";
+import VideoDemo from "./VideoDemo";
+import { cuesWithoutVideo, youtubeIdFromText } from "@/lib/youtube";
 
 export type TrackerExercise = {
   id: number;
@@ -302,7 +304,11 @@ export default function Tracker(p: Props) {
                 return (
                   <div key={e.id} className={`card ex${full ? " full" : ""}`}>
                     <div className="ex-top">
-                      {e.mediaId && <ExerciseDemo mediaId={e.mediaId} name={e.name} />}
+                      {youtubeIdFromText(e.tip) ? (
+                        <VideoDemo videoId={youtubeIdFromText(e.tip)!} name={e.name} />
+                      ) : (
+                        e.mediaId && <ExerciseDemo mediaId={e.mediaId} name={e.name} />
+                      )}
                       <div className="grow">
                         <div className="ex-name">
                           {e.name}
@@ -324,7 +330,7 @@ export default function Tracker(p: Props) {
                         {e.lastWeight && <div className="prev">פעם קודמת: {fmtWeight(e.lastWeight)}</div>}
                       </div>
                     </div>
-                    {parseCues(e.tip).length > 0 && (
+                    {cuesWithoutVideo(parseCues(e.tip)).length > 0 && (
                       <>
                         <button
                           className={`cues-btn${openCues.has(e.id) ? " on" : ""}`}
@@ -336,7 +342,7 @@ export default function Tracker(p: Props) {
                         </button>
                         {openCues.has(e.id) && (
                           <ul className="cues" id={`cues-${e.id}`}>
-                            {parseCues(e.tip).map((c) => <li key={c}>{c}</li>)}
+                            {cuesWithoutVideo(parseCues(e.tip)).map((c) => <li key={c}>{c}</li>)}
                           </ul>
                         )}
                       </>
