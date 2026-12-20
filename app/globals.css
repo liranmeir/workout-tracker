@@ -203,8 +203,8 @@ main.tracker { padding-bottom: 150px; }
 .dbtn { min-height: 44px; min-width: 48px; padding: 0 12px; border-radius: 13px; border: 1px solid rgba(255, 255, 255, .18); background: transparent; color: #fff; font: 700 15px var(--font-head); cursor: pointer; font-variant-numeric: tabular-nums; }
 .dbtn.sel { border-color: var(--hot); }
 .dbtn.light { background: #fff; color: var(--iron); border-color: #fff; }
-.toast { position: fixed; inset-inline: 16px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 86px); margin: auto; max-width: 420px; background: var(--hot); color: #fff; text-align: center; font: 700 18px var(--font-head); padding: 14px; border-radius: 14px; transform: translateY(260%); transition: transform .3s; z-index: 16; }
-.toast.show { transform: none; }
+.toast { position: fixed; inset-inline: 16px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 86px); margin: auto; max-width: 420px; background: var(--hot); color: #fff; text-align: center; font: 700 18px var(--font-head); padding: 14px; border-radius: 14px; transform: translateY(16px); opacity: 0; visibility: hidden; transition: transform .3s, opacity .3s, visibility .3s; z-index: 16; }
+.toast.show { transform: none; opacity: 1; visibility: visible; }
 .finish-bar { display: flex; gap: 10px; justify-content: space-between; align-items: center; margin-top: 22px; flex-wrap: wrap; }
 @media (max-width: 380px) {
   .dot { width: 30px; }
