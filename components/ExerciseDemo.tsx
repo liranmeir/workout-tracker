@@ -5,7 +5,8 @@ import { mediaFrames } from "@/lib/media";
 
 // Two-frame looping demo (start / end position), like a small GIF.
 // Tap to open it large.
-export default function ExerciseDemo({ mediaId, name, size = "sm" }: { mediaId: string; name: string; size?: "xs" | "sm" | "lg" }) {
+// size "sq" is a still square thumbnail for use inside another button (no zoom of its own).
+export default function ExerciseDemo({ mediaId, name, size = "sm", still = false }: { mediaId: string; name: string; size?: "xs" | "sm" | "sq" | "lg"; still?: boolean }) {
   const [a, b] = mediaFrames(mediaId);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -22,11 +23,11 @@ export default function ExerciseDemo({ mediaId, name, size = "sm" }: { mediaId: 
   const anim = (
     <span className={`demo demo-${size}`} aria-hidden="true">
       <img src={a} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-      <img src={b} alt="" loading="lazy" decoding="async" className="demo-b" />
+      {!still && <img src={b} alt="" loading="lazy" decoding="async" className="demo-b" />}
     </span>
   );
 
-  if (size === "lg") return anim;
+  if (size === "lg" || size === "sq") return anim;
 
   return (
     <>
