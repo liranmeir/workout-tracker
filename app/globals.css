@@ -139,7 +139,7 @@ main.tracker { padding-bottom: 150px; }
 .xthumb { position: relative; flex: none; width: 58px; height: 58px; }
 .xthumb .demo-sq { width: 58px; height: 58px; border-radius: 14px; }
 .xph { width: 58px; height: 58px; border-radius: 14px; background: light-dark(#e8edf5, #1c2840); color: var(--mute); display: grid; place-items: center; }
-.xbadge { position: absolute; top: -6px; inset-inline-start: -6px; min-width: 26px; height: 22px; padding: 0 5px; border-radius: 8px; background: var(--iron); color: #fff; font: 700 11px var(--font-head); display: grid; place-items: center; border: 2px solid var(--card); }
+.xbadge { position: absolute; top: -6px; inset-inline-start: -6px; min-width: 26px; height: 22px; padding: 0 5px; border-radius: 8px; background: light-dark(var(--iron), #2c4068); color: #fff; font: 700 11px var(--font-head); display: grid; place-items: center; border: 2px solid var(--card); }
 .xrow.now .xbadge { background: var(--hot); }
 .xrow.open .xbadge { border-color: var(--hot-soft); }
 .xmain { flex: 1; display: grid; line-height: 1.3; }
