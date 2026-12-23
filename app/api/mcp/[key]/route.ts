@@ -8,12 +8,16 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 // The secret lives in the URL path, so the connector works in claude.ai without OAuth.
-// Each user has their own secret (MCP_SECRET_<USERNAME>), which decides whose data the server sees.
+// Each user has their own key (generated on the admin page, or MCP_SECRET_<USERNAME>), which decides whose data the server sees.
 async function handle(req: Request, ctx: { params: Promise<{ key: string }> }) {
   const { key } = await ctx.params;
   if (key.length < 24) return new Response("Not found", { status: 404 });
-  const user = userForMcpKey(key, await db().select({ id: users.id, username: users.username, name: users.name }).from(users));
-  if (!user) return new Response("Not found", { status: 404 });
+  const list = await db()
+    .select({ id: users.id, username: users.username, name: users.name, mcpKeyHash: users.mcpKeyHash })
+    .from(users);
+  const found = userForMcpKey(key, list);
+  if (!found) return new Response("Not found", { status: 404 });
+  const user = { id: found.id, username: found.username, name: found.name };
 
   // Stateless: a fresh server + transport per request (fits serverless).
   const server = buildMcpServer(user);
