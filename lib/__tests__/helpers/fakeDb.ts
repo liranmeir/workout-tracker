@@ -17,7 +17,7 @@ export function createFakeDb() {
       set: (v: unknown) => ((call.set = v), chain),
       then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej),
     };
-    for (const m of ["from", "where", "orderBy", "returning", "innerJoin", "limit"]) chain[m] = () => chain;
+    for (const m of ["from", "where", "orderBy", "returning", "innerJoin", "limit", "onConflictDoNothing", "onConflictDoUpdate"]) chain[m] = () => chain;
     return chain;
   };
 

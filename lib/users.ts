@@ -5,11 +5,12 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
  * (set from the admin page). Until a user has a DB value, the old env vars still work:
  *   APP_PASSWORD_<USERNAME>  – login password
  *   MCP_SECRET_<USERNAME>    – secret in the MCP URL (/api/mcp/<secret>)
- * The original user ("liran") also falls back to the unsuffixed APP_PASSWORD / MCP_SECRET.
+ *   WATCH_SECRET_<USERNAME>  – bearer token the watch app sends to /api/watch/* (env only, works for any user in the table)
+ * The original user ("liran") also falls back to the old unsuffixed APP_PASSWORD / MCP_SECRET.
  */
 export const LEGACY_USER = "liran";
 
-export type Credential = "APP_PASSWORD" | "MCP_SECRET";
+export type Credential = "APP_PASSWORD" | "MCP_SECRET" | "WATCH_SECRET";
 type Env = Record<string, string | undefined>;
 
 export function normalizeUsername(u: string | null | undefined) {
@@ -19,7 +20,9 @@ export function normalizeUsername(u: string | null | undefined) {
 export function credentialFor(kind: Credential, username: string, env: Env = process.env) {
   const u = normalizeUsername(username);
   if (!/^[a-z0-9_]+$/.test(u)) return undefined;
-  const v = env[`${kind}_${u.toUpperCase()}`] || (u === LEGACY_USER ? env[kind] : undefined);
+  // The unsuffixed fallback predates multi-user and only exists for the original two credentials.
+  const legacy = u === LEGACY_USER && kind !== "WATCH_SECRET" ? env[kind] : undefined;
+  const v = env[`${kind}_${u.toUpperCase()}`] || legacy;
   return v || undefined;
 }
 
@@ -56,6 +59,20 @@ export function passwordOk(
   return !!expected && safeEqual(password, expected);
 }
 
+/** Which user (if any) owns this env secret of the given kind. Secrets shorter than 24 chars are ignored. */
+export function userForSecret<U extends { username: string }>(
+  kind: Exclude<Credential, "APP_PASSWORD">,
+  key: string,
+  list: U[],
+  env: Env = process.env,
+): U | undefined {
+  if (!key) return undefined;
+  return list.find((u) => {
+    const secret = credentialFor(kind, u.username, env);
+    return !!secret && secret.length >= 24 && safeEqual(key, secret);
+  });
+}
+
 /* ---------- MCP keys ---------- */
 
 /** MCP keys are random, so a plain SHA-256 is enough and lets us look the user up by hash. */
@@ -77,11 +94,8 @@ export function userForMcpKey<U extends { username: string; mcpKeyHash?: string 
   const h = hashMcpKey(key);
   const byHash = list.find((u) => !!u.mcpKeyHash && safeEqual(h, u.mcpKeyHash));
   if (byHash) return byHash;
-  return list.find((u) => {
-    if (u.mcpKeyHash) return false; // a generated key replaces the env secret
-    const secret = credentialFor("MCP_SECRET", u.username, env);
-    return !!secret && secret.length >= 24 && safeEqual(key, secret);
-  });
+  // A generated key replaces the env secret.
+  return userForSecret("MCP_SECRET", key, list.filter((u) => !u.mcpKeyHash), env);
 }
 
 /* ---------- admin input ---------- */

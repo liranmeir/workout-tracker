@@ -7,6 +7,7 @@ import {
   normalizeUsername,
   passwordOk,
   userForMcpKey,
+  userForSecret,
   validateNewUser,
   validatePassword,
   verifyPassword,
@@ -122,5 +123,24 @@ describe("validateNewUser", () => {
   it("validatePassword", () => {
     expect(validatePassword("123456")).toBeNull();
     expect(validatePassword("")).not.toBeNull();
+  });
+});
+
+describe("userForSecret (watch)", () => {
+  const list = [{ id: 1, username: "liran" }, { id: 2, username: "asi" }];
+  const wenv = { ...env, WATCH_SECRET_LIRAN: "liran-watch-secret-0123456789", WATCH_SECRET_ASI: "asi-watch-secret-0123456789xx" };
+  it("maps each watch token to its own user", () => {
+    expect(userForSecret("WATCH_SECRET", wenv.WATCH_SECRET_LIRAN, list, wenv)?.id).toBe(1);
+    expect(userForSecret("WATCH_SECRET", wenv.WATCH_SECRET_ASI, list, wenv)?.id).toBe(2);
+  });
+  it("does not accept an MCP secret as a watch token", () =>
+    expect(userForSecret("WATCH_SECRET", env.MCP_SECRET_ASI, list, wenv)).toBeUndefined());
+  it("has no legacy fallback for watch tokens", () =>
+    expect(userForSecret("WATCH_SECRET", "x".repeat(30), list, { WATCH_SECRET: "x".repeat(30) })).toBeUndefined());
+  it("rejects an empty token", () => expect(userForSecret("WATCH_SECRET", "", list, wenv)).toBeUndefined());
+  it("works for a user added from the admin page", () => {
+    const withBen = [...list, { id: 4, username: "ben", mcpKeyHash: hashMcpKey(newMcpKey()) }];
+    const benEnv = { ...wenv, WATCH_SECRET_BEN: "ben-watch-secret-0123456789xx" };
+    expect(userForSecret("WATCH_SECRET", benEnv.WATCH_SECRET_BEN, withBen, benEnv)?.id).toBe(4);
   });
 });
