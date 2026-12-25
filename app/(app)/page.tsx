@@ -5,7 +5,8 @@ import { exercises, sessions, workouts } from "@/lib/schema";
 import { requireUser } from "@/lib/auth";
 import { startSession } from "@/lib/actions";
 import { nextTag, startLabel } from "@/lib/labels";
-import { dayName, dayWithDate, planUpcoming, shortDate } from "@/lib/days";
+import { dayName, dayWithDate, israelDateKey, movedNote, planUpcoming, shortDate } from "@/lib/days";
+import { loadMoves, movesByWorkout } from "@/lib/moves";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,11 @@ export default async function Home() {
     .orderBy(sql`${workouts.dayOfWeek} is null`, asc(workouts.dayOfWeek), asc(workouts.id));
 
   const now = new Date();
-  const { items, nextId } = planUpcoming(list, now);
+  const moves = movesByWorkout(await loadMoves(list.map((w) => w.id), israelDateKey(now)));
+  const { items, nextId } = planUpcoming(
+    list.map((w) => ({ ...w, moves: moves.get(w.id) ?? [] })),
+    now,
+  );
 
   return (
     <main className="page">
@@ -42,8 +47,9 @@ export default async function Home() {
         </div>
       )}
 
-      {items.map(({ w, offset }) => {
+      {items.map(({ w, offset, move }) => {
         const isNext = w.id === nextId;
+        const moved = movedNote(move);
         return (
           <div key={w.id} className={`card${isNext ? " next" : ""}`}>
             {isNext && <div className="next-tag">{nextTag(!!w.openId)}</div>}
@@ -54,8 +60,9 @@ export default async function Home() {
               </Link>
             </div>
             <div className={`when${offset === 0 ? " today" : ""}`}>
-              {w.dayOfWeek == null || offset == null ? dayName(null) : dayWithDate(w.dayOfWeek, offset, now)}
+              {offset == null ? dayName(null) : dayWithDate(offset, now)}
             </div>
+            {moved && <div className="moved">{moved}</div>}
             <div className="meta">
               {w.count} תרגילים
               {w.last ? ` · אחרון: ${shortDate(new Date(w.last))}` : " · עוד לא בוצע"}

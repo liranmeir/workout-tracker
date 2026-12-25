@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, sessions, setLogs, users, weightLogs, workouts } from "./schema";
 import { ownsSession, ownsWorkout } from "./access";
-import { todayIndex, DAYS } from "./days";
+import { DAYS, isDueOn, israelDateKey } from "./days";
+import { loadMoves, movesByWorkout } from "./moves";
 import { userForSecret } from "./users";
 import { buildSteps, nextStepIndex } from "./watchSteps";
 import { RESUME_WINDOW_MS, findOrCreateSession, finishSessionAt, setSessionWeight, setSetDone } from "./sessions";
@@ -30,9 +31,16 @@ export async function watchHome(userId: number, now: Date = new Date()) {
     .from(workouts)
     .where(and(eq(workouts.userId, userId), eq(workouts.archived, false)))
     .orderBy(asc(workouts.id));
-  const today = todayIndex(now);
+  // "today" counts one-off moves: a session moved to today shows, one moved away from today doesn't.
+  const todayKey = israelDateKey(now);
+  const moves = movesByWorkout(await loadMoves(ws.map((w) => w.id), todayKey));
   const list = ws
-    .map((w) => ({ id: w.id, name: w.name, day: w.dayOfWeek == null ? null : DAYS[w.dayOfWeek], today: w.dayOfWeek === today }))
+    .map((w) => ({
+      id: w.id,
+      name: w.name,
+      day: w.dayOfWeek == null ? null : DAYS[w.dayOfWeek],
+      today: isDueOn(w.dayOfWeek, moves.get(w.id) ?? [], todayKey),
+    }))
     .sort((a, b) => Number(b.today) - Number(a.today));
 
   const [open] = await db()

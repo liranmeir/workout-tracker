@@ -5,6 +5,7 @@ import {
   text,
   numeric,
   boolean,
+  date,
   timestamp,
   primaryKey,
   index,
@@ -41,6 +42,22 @@ export const workouts = pgTable("workouts", {
   archived: boolean("archived").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("workouts_user_idx").on(t.userId)]);
+
+// One-off reschedule: the session due on fromDate (a regular weekday date) happens on toDate instead.
+// fromDate is null for a one-off extra date of a workout with no fixed weekday. Dates are Israel calendar dates.
+export const workoutMoves = pgTable(
+  "workout_moves",
+  {
+    id: serial("id").primaryKey(),
+    workoutId: integer("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    fromDate: date("from_date", { mode: "string" }),
+    toDate: date("to_date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("workout_moves_from_idx").on(t.workoutId, t.fromDate), index("workout_moves_to_idx").on(t.toDate)],
+);
 
 export const exercises = pgTable(
   "exercises",
@@ -113,3 +130,4 @@ export const weightLogs = pgTable(
 export type User = typeof users.$inferSelect;
 export type Workout = typeof workouts.$inferSelect;
 export type Exercise = typeof exercises.$inferSelect;
+export type WorkoutMove = typeof workoutMoves.$inferSelect;

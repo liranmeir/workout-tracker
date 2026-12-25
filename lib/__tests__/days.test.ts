@@ -1,5 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayName, dayWithDate, daysUntil, duration, fmtWeight, israelDateKey, planUpcoming, todayIndex } from "../days";
+import {
+  addDays,
+  dayName,
+  dayWithDate,
+  daysBetween,
+  daysUntil,
+  duration,
+  fmtWeight,
+  isDateKey,
+  isDueOn,
+  israelDateKey,
+  movedNote,
+  nextDue,
+  planUpcoming,
+  todayIndex,
+  weekdayOf,
+} from "../days";
 
 describe("dayName", () => {
   it("names a weekday", () => {
@@ -68,12 +84,12 @@ describe("daysUntil", () => {
 
 describe("dayWithDate", () => {
   it("labels today and tomorrow", () => {
-    expect(dayWithDate(4, 0, THU)).toBe("היום · חמישי 9.1");
-    expect(dayWithDate(5, 1, THU)).toBe("מחר · שישי 10.1");
+    expect(dayWithDate(0, THU)).toBe("היום · חמישי 9.1");
+    expect(dayWithDate(1, THU)).toBe("מחר · שישי 10.1");
   });
   it("shows weekday and date further out, across month ends", () => {
-    expect(dayWithDate(0, 3, THU)).toBe("יום ראשון · 12.1");
-    expect(dayWithDate(3, 6, new Date("2025-01-30T10:00:00Z"))).toBe("יום רביעי · 5.2");
+    expect(dayWithDate(3, THU)).toBe("יום ראשון · 12.1");
+    expect(dayWithDate(6, new Date("2025-01-30T10:00:00Z"))).toBe("יום רביעי · 5.2");
   });
 });
 
@@ -97,5 +113,75 @@ describe("planUpcoming", () => {
   });
   it("handles an empty list", () => {
     expect(planUpcoming([], THU)).toEqual({ items: [], nextId: null });
+  });
+});
+
+describe("date keys", () => {
+  it("validates real calendar dates only", () => {
+    expect(isDateKey("2026-12-26")).toBe(true);
+    expect(isDateKey("2026-02-30")).toBe(false);
+    expect(isDateKey("26.12.2026")).toBe(false);
+    expect(isDateKey("2026-12-26T08:00")).toBe(false);
+  });
+  it("adds days across month and year ends", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+    expect(daysBetween("2026-12-25", "2027-01-01")).toBe(7);
+    expect(daysBetween("2026-12-26", "2026-12-25")).toBe(-1);
+  });
+  it("knows the weekday of a date", () => {
+    expect(weekdayOf("2026-12-25")).toBe(5); // Friday
+    expect(weekdayOf("2026-12-27")).toBe(0); // Sunday
+  });
+});
+
+describe("one-off moves", () => {
+  const FRI = "2026-12-25";
+  const moveFriToSat = { fromDate: FRI, toDate: "2026-12-26" };
+
+  it("a moved date replaces the weekday slot it came from", () => {
+    expect(isDueOn(5, [], FRI)).toBe(true);
+    expect(isDueOn(5, [moveFriToSat], FRI)).toBe(false);
+    expect(isDueOn(5, [moveFriToSat], "2026-12-26")).toBe(true);
+    // the following Friday is regular again
+    expect(isDueOn(5, [moveFriToSat], "2027-01-01")).toBe(true);
+  });
+  it("an extra date works for a workout with no weekday", () => {
+    expect(isDueOn(null, [], FRI)).toBe(false);
+    expect(isDueOn(null, [{ fromDate: null, toDate: FRI }], FRI)).toBe(true);
+  });
+  it("nextDue finds the moved date and the move behind it", () => {
+    expect(nextDue(5, [], FRI)).toEqual({ offset: 0, move: null });
+    expect(nextDue(5, [moveFriToSat], FRI)).toEqual({ offset: 1, move: moveFriToSat });
+    expect(nextDue(5, [], FRI, true)).toEqual({ offset: 7, move: null });
+    expect(nextDue(null, [], FRI)).toEqual({ offset: null, move: null });
+  });
+  it("a move into the past is ignored", () => {
+    expect(nextDue(5, [{ fromDate: "2026-12-18", toDate: "2026-12-19" }], FRI).offset).toBe(0);
+  });
+  it("a move pushed out beyond the next week still wins over its own slot", () => {
+    expect(nextDue(5, [{ fromDate: FRI, toDate: "2027-01-05" }], FRI).offset).toBe(7);
+  });
+  it("planUpcoming orders by moved dates", () => {
+    const now = new Date("2026-12-25T05:30:00Z"); // Friday morning in Israel
+    const { items, nextId } = planUpcoming(
+      [
+        { id: 3, dayOfWeek: 5, last: null, moves: [moveFriToSat] },
+        { id: 1, dayOfWeek: 0, last: null },
+      ],
+      now,
+    );
+    expect(items.map((i) => [i.w.id, i.offset])).toEqual([
+      [3, 1],
+      [1, 2],
+    ]);
+    expect(items[0].move).toEqual(moveFriToSat);
+    expect(nextId).toBe(3);
+    expect(dayWithDate(1, now)).toBe("מחר · שבת 26.12");
+  });
+  it("movedNote says where the session came from", () => {
+    expect(movedNote(null)).toBeNull();
+    expect(movedNote(moveFriToSat)).toBe("הוזז מיום שישי 25.12");
+    expect(movedNote({ fromDate: null, toDate: FRI })).toBe("מועד חד־פעמי");
   });
 });

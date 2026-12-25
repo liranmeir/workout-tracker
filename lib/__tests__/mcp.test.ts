@@ -31,7 +31,18 @@ describe("mcp server", () => {
   it("exposes the expected tools", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["delete_workout", "get_history", "get_progress", "list_workouts", "log_workout", "save_workout", "search_exercise_demos", "set_workout_day"].sort(),
+      [
+        "cancel_reschedule",
+        "delete_workout",
+        "get_history",
+        "get_progress",
+        "list_workouts",
+        "log_workout",
+        "reschedule_workout",
+        "save_workout",
+        "search_exercise_demos",
+        "set_workout_day",
+      ].sort(),
     );
   });
 
@@ -55,6 +66,53 @@ describe("mcp server", () => {
     const [w] = JSON.parse((await call("list_workouts")).text);
     expect(w).toMatchObject({ id: 1, day: "ראשון", day_of_week: 0 });
     expect(w.exercises[0]).toMatchObject({ id: 10, default_weight: 20 });
+  });
+
+  it("list_workouts adds the next date and upcoming one-off moves", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T05:30:00Z")); // Friday morning in Israel
+    try {
+      fake.queue(
+        "select",
+        [{ id: 3, name: "כוח – שישי", dayOfWeek: 5, note: null }],
+        [],
+        [{ id: 7, workoutId: 3, fromDate: "2026-12-25", toDate: "2026-12-26" }],
+      );
+      const [w] = JSON.parse((await call("list_workouts")).text);
+      expect(w).toMatchObject({
+        day: "שישי",
+        next_date: "2026-12-26",
+        next_day: "שבת",
+        moves: [{ move_id: 7, from_date: "2026-12-25", to_date: "2026-12-26" }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reschedule_workout moves one session and names both days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T05:30:00Z"));
+    try {
+      fake.queue("select", [{ id: 3, name: "כוח – שישי", dayOfWeek: 5 }], [], []);
+      fake.queue("insert", [{ id: 7 }]);
+      const out = JSON.parse((await call("reschedule_workout", { workout_id: 3, to_date: "2026-12-26" })).text);
+      expect(out).toEqual({ moved: true, move_id: 7, workout: "כוח – שישי", from_date: "2026-12-25", from_day: "שישי", to_date: "2026-12-26", to_day: "שבת" });
+      // the weekly day itself is untouched
+      expect(fake.of("update")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reschedule_workout passes validation errors through", async () => {
+    const r = await call("reschedule_workout", { workout_id: 3, to_date: "tomorrow" });
+    expect(r).toEqual({ isError: true, text: "to_date must be a date like 2026-12-26" });
+  });
+
+  it("cancel_reschedule reports a missing move as an error", async () => {
+    fake.queue("select", []);
+    expect(await call("cancel_reschedule", { move_id: 7 })).toEqual({ isError: true, text: "move 7 not found" });
   });
 
   it("set_workout_day reports a missing workout as an error", async () => {
