@@ -43,6 +43,13 @@
       "when": 1795263213747,
       "tag": "0005_user_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798177018172,
+      "tag": "0006_workout_moves",
+      "breakpoints": true
     }
   ]
 }

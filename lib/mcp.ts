@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, sessions, setLogs, weightLogs, workouts } from "./schema";
 import { upsertWorkout } from "./workouts";
-import { DAYS } from "./days";
+import { DAYS, addDays, israelDateKey, nextDue, weekdayOf } from "./days";
+import { cancelMove, loadMoves, moveWorkout, movesByWorkout } from "./moves";
 import catalog from "./exercise-catalog.json";
 
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
@@ -75,11 +76,29 @@ export function buildMcpServer(user: McpUser) {
     {
       title: "List workouts",
       description:
-        `List ${user.name}'s workout plans (the weekly schedule): each workout's id, name, weekday (0=Sunday … 6=Saturday, null = no fixed day), note and full exercise list. Call this before editing a workout.`,
+        `List ${user.name}'s workout plans (the weekly schedule): each workout's id, name, weekday (0=Sunday … 6=Saturday, null = no fixed day), note, full exercise list, next_date (Israel date it's next due, counting one-off moves) and its upcoming one-off moves (move_id, from_date, to_date). Call this before editing a workout.`,
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
-    async () => json(await loadWorkouts(userId)),
+    async () => {
+      const list = await loadWorkouts(userId);
+      if (!list.length) return json([]);
+      const today = israelDateKey(new Date());
+      const by = movesByWorkout(await loadMoves(list.map((w) => w.id), today));
+      return json(
+        list.map((w) => {
+          const moves = by.get(w.id) ?? [];
+          const { offset } = nextDue(w.day_of_week, moves, today);
+          const next = offset == null ? null : addDays(today, offset);
+          return {
+            ...w,
+            next_date: next,
+            next_day: next == null ? null : DAYS[weekdayOf(next)],
+            moves: moves.map((m) => ({ move_id: m.id, from_date: m.fromDate, to_date: m.toDate })),
+          };
+        }),
+      );
+    },
   );
 
   server.registerTool(
@@ -127,7 +146,7 @@ export function buildMcpServer(user: McpUser) {
     "set_workout_day",
     {
       title: "Schedule a workout on a weekday",
-      description: "Move a workout to a weekday (0=Sunday … 6=Saturday) or pass null to unschedule it. Does not change its exercises.",
+      description: "Permanently move a workout to a weekday (0=Sunday … 6=Saturday), every week from now on, or pass null to unschedule it. Does not change its exercises. To move a single session to another date just once, use reschedule_workout instead.",
       inputSchema: {
         workout_id: z.number().int(),
         day_of_week: z.number().int().min(0).max(6).nullable(),
@@ -138,6 +157,50 @@ export function buildMcpServer(user: McpUser) {
       const r = await db().update(workouts).set({ dayOfWeek: day_of_week }).where(and(eq(workouts.id, workout_id), eq(workouts.userId, userId))).returning({ id: workouts.id });
       if (!r.length) return fail(`workout ${workout_id} not found`);
       return json({ workout_id, day_of_week, day: dayLabel(day_of_week) });
+    },
+  );
+
+  server.registerTool(
+    "reschedule_workout",
+    {
+      title: "Move one session to another date",
+      description:
+        "Move a single occurrence of a workout to another date, just once (e.g. 'move today's workout to tomorrow morning'). The workout keeps its regular weekday for all other weeks, and the app shows it on to_date instead of from_date. Dates are Israel calendar dates, YYYY-MM-DD. from_date is the regular date being moved; omit it to move the next upcoming one. For a workout with no fixed weekday, omit from_date to add a one-off date. Rescheduling the same from_date again replaces the earlier move; a to_date equal to from_date clears it. To swap two workouts, call this once for each. Undo with cancel_reschedule.",
+      inputSchema: {
+        workout_id: z.number().int(),
+        to_date: z.string().describe("New date, YYYY-MM-DD (Israel). From today up to 60 days ahead."),
+        from_date: z.string().optional().describe("The regular date being moved, YYYY-MM-DD; must fall on the workout's weekday. Default: its next upcoming date."),
+      },
+    },
+    async ({ workout_id, to_date, from_date }) => {
+      const r = await moveWorkout(userId, { workoutId: workout_id, toDate: to_date, fromDate: from_date });
+      if ("error" in r) return fail(r.error);
+      if ("cleared" in r) return json({ cleared: true, workout: r.workout, back_on: r.from_date, day: DAYS[weekdayOf(r.from_date)] });
+      const { move } = r;
+      return json({
+        moved: true,
+        move_id: move.id,
+        workout: r.workout,
+        from_date: move.fromDate,
+        from_day: move.fromDate ? DAYS[weekdayOf(move.fromDate)] : null,
+        to_date: move.toDate,
+        to_day: DAYS[weekdayOf(move.toDate)],
+      });
+    },
+  );
+
+  server.registerTool(
+    "cancel_reschedule",
+    {
+      title: "Undo a one-off move",
+      description: "Cancel a move made with reschedule_workout, so the session is due on its regular date again. move_id comes from list_workouts or reschedule_workout.",
+      inputSchema: { move_id: z.number().int() },
+      annotations: { idempotentHint: true },
+    },
+    async ({ move_id }) => {
+      const r = await cancelMove(userId, move_id);
+      if ("error" in r) return fail(r.error);
+      return json(r);
     },
   );
 

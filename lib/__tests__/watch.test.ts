@@ -39,12 +39,33 @@ describe("watchHome", () => {
         { id: 1, name: "כוח – שלישי", dayOfWeek: 2 },
         { id: 3, name: "חופשי", dayOfWeek: null },
       ],
+      [],
       [{ id: 9, workoutId: 1, name: "כוח – שלישי", startedAt: new Date("2026-12-01T05:30:00Z") }],
     );
     const home = await watchHome(1, tuesday);
     expect(home.workouts[0]).toEqual({ id: 1, name: "כוח – שלישי", day: "שלישי", today: true });
     expect(home.workouts.find((w) => w.id === 3)?.day).toBeNull();
     expect(home.openSession).toEqual({ id: 9, workoutId: 1, name: "כוח – שלישי", startedAt: "2026-12-01T05:30:00.000Z" });
+  });
+  it("counts one-off moves: moved to today shows as today, moved away doesn't", async () => {
+    const friday = new Date("2026-12-25T06:00:00Z");
+    fake.queue(
+      "select",
+      [
+        { id: 3, name: "כוח – שישי", dayOfWeek: 5 },
+        { id: 4, name: "כוח – ראשון", dayOfWeek: 0 },
+      ],
+      [
+        { id: 1, workoutId: 3, fromDate: "2026-12-25", toDate: "2026-12-26" },
+        { id: 2, workoutId: 4, fromDate: "2026-12-27", toDate: "2026-12-25" },
+      ],
+      [],
+    );
+    const home = await watchHome(1, friday);
+    expect(home.workouts.map((w) => [w.id, w.today])).toEqual([
+      [4, true],
+      [3, false],
+    ]);
   });
   it("returns no open session when there is none", async () => {
     fake.queue("select", [], []);
