@@ -14,7 +14,8 @@ const blank = (section = "חלק עיקרי"): ExerciseInput => ({
 
 type Row = { key: number; ex: ExerciseInput };
 
-export default function WorkoutEditor({ initial }: { initial?: WorkoutInput }) {
+/** sharedNames: exercises that follow the shared library, where a change here is for this user only. */
+export default function WorkoutEditor({ initial, sharedNames = [] }: { initial?: WorkoutInput; sharedNames?: string[] }) {
   const nextKey = useRef(0);
   const mk = (ex: ExerciseInput): Row => ({ key: nextKey.current++, ex });
 
@@ -217,7 +218,9 @@ export default function WorkoutEditor({ initial }: { initial?: WorkoutInput }) {
                   <div className="lib-box stack">
                     <div className="lib-head">
                       <Link href="/exercises" className="lib-tag">📚 ספריית תרגילים</Link>
-                      <span className="meta">משותף לכל האימונים עם התרגיל הזה</span>
+                      <span className="meta">
+                        {sharedNames.includes(e.name.trim()) ? "מהספרייה המשותפת · שינוי כאן יחול רק אצלך" : "משותף לכל האימונים עם התרגיל הזה"}
+                      </span>
                     </div>
                     <label className="f">
                       דגשים (דגש בכל שורה)

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "./db";
 import { exerciseLibrary, exercises, sessions, setLogs, users, weightLogs, workouts } from "./schema";
-import { resolveExercise } from "./library";
+import { resolveExercise, withShared } from "./library";
 import { ownsSession, ownsWorkout } from "./access";
 import { DAYS, isDueOn, israelDateKey } from "./days";
 import { loadMoves, movesByWorkout } from "./moves";
@@ -105,7 +105,7 @@ export async function watchSession(userId: number, sessionId: number) {
   // Shared cues from the exercise library (rows not linked yet keep their own tip).
   const libIds = [...new Set(exs.map((e) => e.libraryId).filter((x): x is number => x != null))];
   const lib = libIds.length
-    ? new Map((await db().select().from(exerciseLibrary).where(and(inArray(exerciseLibrary.id, libIds), eq(exerciseLibrary.userId, userId)))).map((l) => [l.id, l]))
+    ? await withShared(await db().select().from(exerciseLibrary).where(and(inArray(exerciseLibrary.id, libIds), eq(exerciseLibrary.userId, userId))))
     : new Map();
   const withCues = exs.map((e) => ({ ...e, tip: resolveExercise(e, e.libraryId != null ? lib.get(e.libraryId) : undefined).tip }));
 

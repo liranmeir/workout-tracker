@@ -21,6 +21,10 @@ import {
   applySuggestion,
   resolveSuggestion,
   setSuggestion,
+  mergeShared,
+  toOwn,
+  linkShared,
+  syncLegacy,
 } from "../library";
 
 beforeEach(() => {
@@ -35,6 +39,7 @@ const entry = (o: Record<string, unknown> = {}) => ({
   mediaId: null as string | null,
   shortUrl: null as string | null,
   suggestedShortUrl: null as string | null,
+  sharedId: null as number | null,
   createdAt: new Date(0),
   ...o,
 });
@@ -210,7 +215,8 @@ describe("updateLibraryEntry", () => {
   });
 
   it("updates the entry once and refreshes every linked row", async () => {
-    fake.queue("select", [entry()], [], [
+    // library, rows, curator (none), followers, linked rows
+    fake.queue("select", [entry()], [], [], [], [
       { id: 33, libraryId: 1, note: null },
       { id: 49, libraryId: 1, note: "רק בשישי" },
     ]);
@@ -257,7 +263,7 @@ describe("suggested Shorts", () => {
   });
 
   it("accepting saves it for every workout (legacy copies refreshed)", async () => {
-    fake.queue("select", [entry({ suggestedShortUrl: S })], [], [{ id: 33, libraryId: 1, note: null }]);
+    fake.queue("select", [entry({ suggestedShortUrl: S })], [], [], [], [{ id: 33, libraryId: 1, note: null }]);
     const res = await resolveSuggestion(1, 1, { action: "accept" });
     expect(res).toMatchObject({ entry: { shortUrl: S, suggestedShortUrl: null } });
     const sets = fake.of("update").map((c) => c.set);
@@ -269,5 +275,83 @@ describe("suggested Shorts", () => {
     fake.queue("select", [entry({ suggestedShortUrl: S })], []);
     await resolveSuggestion(1, 1, { action: "dismiss" });
     expect(fake.of("update").map((c) => c.set)).toEqual([{ shortUrl: null, suggestedShortUrl: null }]);
+  });
+});
+
+describe("shared library", () => {
+  const S1 = "https://youtube.com/shorts/HhkHXsNL2qs";
+  const S2 = "https://youtube.com/shorts/qM5jviFhw9U";
+  // Liran (admin, user 1) owns the shared entry; Ben (user 4) follows it.
+  const shared = entry({ id: 1, userId: 1, tip: "גב ישר", mediaId: "Hamstring_Stretch", shortUrl: S1 });
+  const ben = (o: Record<string, unknown> = {}) => entry({ id: 40, userId: 4, sharedId: 1, ...o });
+
+  it("mergeShared fills empty fields from the shared entry and marks overrides", () => {
+    const m = mergeShared(ben({ shortUrl: S2, tip: "גב ישר" }), shared);
+    expect(m).toMatchObject({ shared: true, tip: "גב ישר", mediaId: "Hamstring_Stretch", shortUrl: S2, overrides: ["shortUrl"] });
+    expect(m.own).toEqual({ tip: "גב ישר", mediaId: null, shortUrl: S2 });
+    expect(mergeShared(entry(), null)).toMatchObject({ shared: false, overrides: [], sharedFields: null });
+  });
+
+  it("toOwn stores a value equal to the shared one as empty, and empty means back to shared", () => {
+    expect(toOwn({ shortUrl: S1, tip: "אחר" }, shared)).toEqual({ shortUrl: null, tip: "אחר" });
+    expect(toOwn({ shortUrl: null }, shared)).toEqual({ shortUrl: null });
+    expect(toOwn({ shortUrl: S1 }, null)).toEqual({ shortUrl: S1 });
+  });
+
+  it("linkShared links entries with the same name and keeps links made by hand", async () => {
+    const lib = new Map([
+      [40, ben({ sharedId: null })],
+      [41, ben({ id: 41, name: "פלנק", sharedId: 7 })],
+      [42, ben({ id: 42, name: "כדרור", sharedId: null })],
+    ]);
+    await linkShared(lib, new Map([["ירך אחורית", shared]]));
+    expect(fake.of("update").map((c) => c.set)).toEqual([{ sharedId: 1 }]);
+    expect(lib.get(40)?.sharedId).toBe(1);
+    expect(lib.get(42)?.sharedId).toBeNull();
+  });
+
+  // ensureLibrary (library, rows), curator, shared library; then syncLegacy: followers, shared by id, rows.
+  const benUpdate = (own: ReturnType<typeof ben>, rows: unknown[] = []) =>
+    fake.queue("select", [own], [], [{ id: 1 }], [shared], [], [shared], rows);
+
+  it("a follower's change is stored on their own entry only", async () => {
+    benUpdate(ben(), [{ id: 215, libraryId: 40, note: null }]);
+    const res = await updateLibraryEntry(4, { id: 40 }, { shortUrl: S2 });
+    expect(res).toMatchObject({ entry: { shortUrl: S2, tip: "גב ישר", overrides: ["shortUrl"] } });
+    const sets = fake.of("update").map((c) => c.set);
+    expect(sets[0]).toEqual({ shortUrl: S2 });
+    expect(sets[1]).toEqual({ tip: `גב ישר\nסרטון הדגמה: ${S2}`, mediaId: "Hamstring_Stretch" });
+  });
+
+  it("saving the shared value changes nothing, and '' brings the shared one back", async () => {
+    benUpdate(ben());
+    await updateLibraryEntry(4, { id: 40 }, { shortUrl: S1, tip: "גב ישר" });
+    expect(fake.of("update")).toHaveLength(0);
+
+    fake = createFakeDb();
+    benUpdate(ben({ shortUrl: S2 }));
+    const res = await updateLibraryEntry(4, { id: 40 }, { shortUrl: "" });
+    expect(fake.of("update")[0].set).toEqual({ shortUrl: null });
+    expect(res).toMatchObject({ entry: { shortUrl: S1, overrides: [] } });
+  });
+
+  it("a change to the shared entry refreshes followers' rows that don't override it", async () => {
+    fake.queue("select", [ben(), ben({ id: 41, userId: 2, mediaId: "Own_Gif" })], [
+      { id: 33, libraryId: 1, note: null },
+      { id: 215, libraryId: 40, note: null },
+      { id: 300, libraryId: 41, note: null },
+    ]);
+    await syncLegacy([shared]);
+    const sets = fake.of("update").map((c) => c.set);
+    expect(sets).toHaveLength(3);
+    expect(sets[1]).toEqual({ tip: `גב ישר\nסרטון הדגמה: ${S1}`, mediaId: "Hamstring_Stretch" });
+    expect(sets[2]).toEqual({ tip: `גב ישר\nסרטון הדגמה: ${S1}`, mediaId: "Own_Gif" });
+  });
+
+  it("accepting a suggestion equal to the shared Short just clears the suggestion", async () => {
+    fake.queue("select", [ben({ suggestedShortUrl: S1 })], [], [{ id: 1 }], [shared], [], [shared], []);
+    const res = await resolveSuggestion(4, 40, { action: "accept" });
+    expect(fake.of("update")[0].set).toEqual({ shortUrl: null, suggestedShortUrl: null });
+    expect(res).toMatchObject({ entry: { shortUrl: S1, suggestedShortUrl: null } });
   });
 });

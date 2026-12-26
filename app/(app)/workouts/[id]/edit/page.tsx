@@ -5,7 +5,7 @@ import { exercises, workouts } from "@/lib/schema";
 import { requireUser } from "@/lib/auth";
 import WorkoutEditor from "@/components/WorkoutEditor";
 import { fmtWeight } from "@/lib/days";
-import { ensureLibrary, libraryLookup, resolveExercise } from "@/lib/library";
+import { effectiveLibrary, libraryLookup, resolveExercise } from "@/lib/library";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,8 @@ export default async function EditWorkout({ params }: { params: Promise<{ id: st
   if (!Number.isInteger(id)) notFound();
   const [w] = await db().select().from(workouts).where(and(eq(workouts.id, id), eq(workouts.userId, userId)));
   if (!w || w.archived) notFound();
-  const find = libraryLookup(await ensureLibrary(userId));
+  const lib = await effectiveLibrary(userId);
+  const find = libraryLookup(lib);
   const exs = await db()
     .select()
     .from(exercises)
@@ -24,6 +25,7 @@ export default async function EditWorkout({ params }: { params: Promise<{ id: st
 
   return (
     <WorkoutEditor
+      sharedNames={[...lib.values()].filter((l) => l.shared).map((l) => l.name)}
       initial={{
         id: w.id,
         name: w.name,

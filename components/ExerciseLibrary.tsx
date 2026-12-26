@@ -19,7 +19,20 @@ export type LibraryItem = {
   suggestedShortUrl: string;
   workouts: string[];
   missing: string[];
+  /** Follows the shared library: changes here are for this user only. */
+  shared: boolean;
+  /** Fields this user changed from the shared value. */
+  overrides: string[];
+  /** The shared values, for "back to the shared one" (null when not shared). */
+  sharedFields: { tip: string; mediaId: string; shortUrl: string } | null;
 };
+
+type Field = "tip" | "mediaId" | "shortUrl";
+const FIELD_LABEL: Record<Field, string> = { tip: "דגשים", mediaId: "GIF", shortUrl: "Short" };
+
+/** Which fields of a draft differ from the shared values (what "שלי" marks). */
+const overridesOf = (it: Pick<LibraryItem, Field | "sharedFields">): string[] =>
+  it.sharedFields ? (["tip", "mediaId", "shortUrl"] as Field[]).filter((f) => it[f] !== it.sharedFields![f] && it[f] !== "") : [];
 
 const missingOf = (it: Pick<LibraryItem, "mediaId" | "shortUrl">) => [...(it.mediaId ? [] : ["gif"]), ...(it.shortUrl ? [] : ["short"])];
 
@@ -35,9 +48,10 @@ function Item({ item, onSaved }: { item: LibraryItem; onSaved: (it: LibraryItem)
       setError(null);
       const res = await saveLibraryExercise(item.id, { tip: draft.tip, mediaId: draft.mediaId, shortUrl: draft.shortUrl });
       if ("error" in res) return setError(res.error ?? "שגיאה");
-      const next = { ...item, tip: res.tip, mediaId: res.mediaId, shortUrl: res.shortUrl };
-      onSaved({ ...next, missing: missingOf(next) });
-      setDraft({ ...next, missing: missingOf(next) });
+      const base = { ...item, tip: res.tip, mediaId: res.mediaId, shortUrl: res.shortUrl };
+      const next = { ...base, missing: missingOf(base), overrides: overridesOf(base) };
+      onSaved(next);
+      setDraft(next);
       setOpen(false);
     });
 
@@ -59,23 +73,34 @@ function Item({ item, onSaved }: { item: LibraryItem; onSaved: (it: LibraryItem)
             <span className={`flag${item.shortUrl ? " ok" : ""}`}>{item.shortUrl ? "✓" : "✕"} Shorts</span>
             {cues.length > 0 && <span className="flag ok">{cues.length} דגשים</span>}
             {item.suggestedShortUrl && <span className="flag">הצעה לסקירה</span>}
+            {item.overrides.length > 0 && <span className="flag mine">שלי: {item.overrides.map((f) => FIELD_LABEL[f as Field]).join(", ")}</span>}
           </span>
         </span>
         <span className="chev" aria-hidden>▾</span>
       </button>
       {open && (
         <div className="lib-body stack">
+          {item.shared && <p className="meta shared-note">מהספרייה המשותפת. מה שתשנה כאן יחול רק אצלך.</p>}
           <label className="f">
             דגשים (דגש בכל שורה)
             <textarea rows={3} value={draft.tip} onChange={(e) => setDraft({ ...draft, tip: e.target.value })} />
           </label>
           <MediaPicker value={draft.mediaId} onChange={(mediaId) => setDraft({ ...draft, mediaId })} />
           <ShortPicker value={draft.shortUrl} name={item.name} onChange={(shortUrl) => setDraft({ ...draft, shortUrl })} />
+          {overridesOf(draft).length > 0 && (
+            <div className="row back-shared">
+              {(overridesOf(draft) as Field[]).map((f) => (
+                <button key={f} type="button" className="btn small ghost" onClick={() => setDraft({ ...draft, [f]: draft.sharedFields![f] })}>
+                  ↩ {FIELD_LABEL[f]} מהספרייה המשותפת
+                </button>
+              ))}
+            </div>
+          )}
           {error && <div className="error" role="alert">{error}</div>}
           <div className="row ex-foot">
             <button type="button" className="btn small" onClick={() => (setDraft(item), setOpen(false))}>ביטול</button>
             <button type="button" className="btn small primary" onClick={save} disabled={pending}>
-              {pending ? "שומר…" : "שמירה לכל האימונים"}
+              {pending ? "שומר…" : item.shared ? "שמירה (רק אצלי)" : "שמירה לכל האימונים"}
             </button>
           </div>
         </div>
@@ -97,7 +122,7 @@ function Review({ item, onDone }: { item: LibraryItem; onDone: (it: LibraryItem)
       const res = await actOnSuggestion(item.id, a);
       if ("error" in res) return setError(res.error ?? "שגיאה");
       const next = { ...item, shortUrl: res.shortUrl, suggestedShortUrl: "" };
-      onDone({ ...next, missing: missingOf(next) });
+      onDone({ ...next, missing: missingOf(next), overrides: overridesOf(next) });
     });
   const replace = () =>
     start(async () => {
@@ -135,7 +160,7 @@ function Review({ item, onDone }: { item: LibraryItem; onDone: (it: LibraryItem)
   );
 }
 
-export default function ExerciseLibrary({ items: initial }: { items: LibraryItem[] }) {
+export default function ExerciseLibrary({ items: initial, curator = false }: { items: LibraryItem[]; curator?: boolean }) {
   const [items, setItems] = useState(initial);
   const review = useMemo(() => items.filter((i) => i.suggestedShortUrl), [items]);
   const [filter, setFilter] = useState<"all" | "missing" | "review">(() => (initial.some((i) => i.suggestedShortUrl) ? "review" : "all"));
@@ -147,6 +172,7 @@ export default function ExerciseLibrary({ items: initial }: { items: LibraryItem
     <main className="page">
       <h1 className="page-title">ספריית תרגילים</h1>
       <p className="sub">דגשים, GIF ו-Shorts נשמרים פעם אחת לכל תרגיל ומופיעים בכל האימונים שבהם הוא נמצא.</p>
+      {curator && <p className="sub">הספרייה שלך משותפת לכל המשתמשים: מה שתשנה כאן יופיע אצל כולם, חוץ ממי שהחליף לעצמו.</p>}
       <div className="seg lib-filter" role="radiogroup" aria-label="סינון">
         <button type="button" role="radio" aria-checked={filter === "all"} className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
           הכל · {items.length}

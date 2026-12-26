@@ -59,7 +59,7 @@ export const workoutMoves = pgTable(
   (t) => [uniqueIndex("workout_moves_from_idx").on(t.workoutId, t.fromDate), index("workout_moves_to_idx").on(t.toDate)],
 );
 
-// One entry per exercise name per user: what stays the same in every workout that uses it.
+// One entry per exercise name per user (the admin's entries are the shared library): what stays the same in every workout that uses it.
 // Per-workout settings (sets, reps, pair, weight, section, order) stay on `exercises`.
 export const exerciseLibrary = pgTable(
   "exercise_library",
@@ -77,6 +77,10 @@ export const exerciseLibrary = pgTable(
     shortUrl: text("short_url"),
     // A proposed Shorts link waiting for the user to watch and accept or skip (not shown in workouts)
     suggestedShortUrl: text("suggested_short_url"),
+    // The admin's entry this one follows (the shared library). A field set here overrides it for this
+    // user only; an empty field shows the shared value. Null for the admin's own entries and for
+    // exercises the shared library doesn't have.
+    sharedId: integer("shared_id").references((): AnyPgColumn => exerciseLibrary.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("exercise_library_user_name_idx").on(t.userId, t.name)],
