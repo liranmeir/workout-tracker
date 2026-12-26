@@ -284,6 +284,19 @@ main.tracker { padding-bottom: 150px; }
 .flag { font: 600 11.5px var(--font-head); padding: 1px 7px; border-radius: 6px; color: var(--hot-ink); background: var(--hot-soft); border: 1px solid var(--hot-line); }
 .flag.ok { color: var(--mute); background: transparent; border-color: var(--line); }
 .lib-body { padding: 4px 14px 14px; }
+.lib-filter button { white-space: nowrap; }
+
+/* Shorts: watch in place, paste to replace, review suggestions */
+.video-demo.video-md { width: 150px; border-radius: 14px; }
+.short-row, .review-body { display: flex; gap: 12px; align-items: flex-start; }
+.short-actions { display: flex; flex-direction: column; gap: 8px; flex: 1; align-items: stretch; }
+.short-actions .btn { justify-content: center; }
+.short-empty { flex: none; width: 150px; aspect-ratio: 9 / 16; border-radius: 14px; border: 2px dashed var(--line); color: var(--mute); display: grid; place-items: center; font: 600 13px var(--font-head); }
+.short-pick input { min-height: 44px; font-size: 16px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); padding: 8px 10px; width: 100%; }
+.linkish { background: none; border: 0; padding: 4px 0; color: var(--mute); text-decoration: underline; cursor: pointer; font-size: 14px; text-align: start; }
+.review-item { padding: 12px 14px; }
+.review-item + .review-item { border-top: 1px solid var(--line); }
+.review-head { display: grid; margin-bottom: 8px; }
 
 /* sticky save bar */
 .sticky-save {

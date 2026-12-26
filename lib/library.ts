@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./db";
 import { exerciseLibrary, exercises, workouts, type LibraryEntry } from "./schema";
-import { youtubeIdFromText } from "./youtube";
+import { canonicalVideoUrl } from "./youtube";
 
 /*
  * The exercise library: one entry per exercise name per user, holding what is the same in every
@@ -37,9 +37,7 @@ export function splitTip(tip: string | null | undefined): { cues: string | null;
 export function normalizeVideoUrl(input: string | null | undefined): string | null | undefined {
   const s = (input ?? "").trim();
   if (!s) return null;
-  const id = youtubeIdFromText(s);
-  if (!id) return undefined;
-  return /\/shorts\//i.test(s) ? `https://youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`;
+  return canonicalVideoUrl(s) ?? undefined;
 }
 
 export const cleanMediaId = (v: string | null | undefined) => {
@@ -273,4 +271,58 @@ export async function entryFor(
 export function libraryLookup(lib: Map<number, LibraryEntry>) {
   const byName = new Map([...lib.values()].map((l) => [l.name, l]));
   return (e: { name: string; libraryId?: number | null }) => byName.get(e.name) ?? (e.libraryId != null ? lib.get(e.libraryId) : undefined);
+}
+
+/* ---------- suggested Shorts (watch, then accept / replace / skip) ---------- */
+
+export type SuggestionAction = { action: "accept" } | { action: "dismiss" } | { action: "replace"; url: string };
+
+/** What an entry's fields become after the user acts on its suggested Short. Pure, for tests. */
+export function applySuggestion(
+  entry: { shortUrl: string | null; suggestedShortUrl: string | null },
+  a: SuggestionAction,
+): { shortUrl: string | null; suggestedShortUrl: null } | { error: string } {
+  if (a.action === "dismiss") return { shortUrl: entry.shortUrl, suggestedShortUrl: null };
+  if (a.action === "accept") {
+    if (!entry.suggestedShortUrl) return { error: "אין הצעה לתרגיל הזה" };
+    return { shortUrl: entry.suggestedShortUrl, suggestedShortUrl: null };
+  }
+  const url = normalizeVideoUrl(a.url);
+  if (!url) return { error: "צריך קישור של YouTube" };
+  return { shortUrl: url, suggestedShortUrl: null };
+}
+
+async function findEntry(userId: number, ref: { id?: number; name?: string }) {
+  const lib = await ensureLibrary(userId);
+  const want = ref.name?.trim();
+  return ref.id != null ? lib.get(ref.id) : [...lib.values()].find((e) => e.name === want);
+}
+
+/** Propose a Short for an exercise. It shows only in the library's review list until the user accepts it. */
+export async function setSuggestion(userId: number, ref: { id?: number; name?: string }, url: string | null): Promise<{ entry: LibraryEntry } | { error: string }> {
+  const clean = normalizeVideoUrl(url);
+  if (clean === undefined) return { error: "קישור Shorts לא תקין (צריך קישור של YouTube)" };
+  const entry = await findEntry(userId, ref);
+  if (!entry) return { error: `exercise ${ref.id ?? ref.name ?? ""} not found in the library` };
+  await db()
+    .update(exerciseLibrary)
+    .set({ suggestedShortUrl: clean })
+    .where(and(eq(exerciseLibrary.id, entry.id), eq(exerciseLibrary.userId, userId)));
+  return { entry: { ...entry, suggestedShortUrl: clean } };
+}
+
+/** Accept, replace or skip an exercise's suggested Short. Accepting or replacing saves it for every workout. */
+export async function resolveSuggestion(userId: number, id: number, a: SuggestionAction): Promise<{ entry: LibraryEntry } | { error: string }> {
+  if (a.action === "replace" && !normalizeVideoUrl(a.url)) return { error: "צריך קישור של YouTube" };
+  const entry = await findEntry(userId, { id });
+  if (!entry) return { error: `exercise ${id} not found in the library` };
+  const next = applySuggestion(entry, a);
+  if ("error" in next) return next;
+  await db()
+    .update(exerciseLibrary)
+    .set(next)
+    .where(and(eq(exerciseLibrary.id, entry.id), eq(exerciseLibrary.userId, userId)));
+  const result = { ...entry, ...next };
+  if (result.shortUrl !== entry.shortUrl) await syncLegacy([result]);
+  return { entry: result };
 }

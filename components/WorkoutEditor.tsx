@@ -6,6 +6,7 @@ import { archiveWorkout, saveWorkout, type ExerciseInput, type WorkoutInput } fr
 import { DAYS, SECTIONS } from "@/lib/days";
 import { clampSets, exerciseSummary, sectionStarts, workoutTotals } from "@/lib/editor";
 import MediaPicker from "./MediaPicker";
+import ShortPicker from "./ShortPicker";
 
 const blank = (section = "חלק עיקרי"): ExerciseInput => ({
   section, name: "", kind: "sets", sets: 3, reps: "10", pair: "", tip: "", defaultWeight: "", mediaId: "", shortUrl: "", note: "",
@@ -223,16 +224,7 @@ export default function WorkoutEditor({ initial }: { initial?: WorkoutInput }) {
                       <textarea rows={3} value={e.tip ?? ""} onChange={(ev) => setEx(r.key, { tip: ev.target.value })} />
                     </label>
                     <MediaPicker value={e.mediaId ?? ""} onChange={(mediaId) => setEx(r.key, { mediaId })} />
-                    <label className="f">
-                      קישור Shorts
-                      <input
-                        dir="ltr"
-                        inputMode="url"
-                        value={e.shortUrl ?? ""}
-                        placeholder="https://youtube.com/shorts/…"
-                        onChange={(ev) => setEx(r.key, { shortUrl: ev.target.value })}
-                      />
-                    </label>
+                    <ShortPicker value={e.shortUrl ?? ""} name={e.name} onChange={(shortUrl) => setEx(r.key, { shortUrl })} />
                   </div>
                   <label className="f">
                     הערה לאימון הזה בלבד (אופציונלי)

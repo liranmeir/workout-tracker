@@ -75,6 +75,8 @@ export const exerciseLibrary = pgTable(
     mediaId: text("media_id"),
     // YouTube Shorts (or video) demo link
     shortUrl: text("short_url"),
+    // A proposed Shorts link waiting for the user to watch and accept or skip (not shown in workouts)
+    suggestedShortUrl: text("suggested_short_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("exercise_library_user_name_idx").on(t.userId, t.name)],

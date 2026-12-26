@@ -31,3 +31,22 @@ describe("cuesWithoutVideo", () => {
     expect(cuesWithoutVideo(["נחיתה רכה"])).toEqual(["נחיתה רכה"]);
   });
 });
+
+import { canonicalVideoUrl, shortsSearchUrl } from "../youtube";
+
+describe("canonicalVideoUrl", () => {
+  it("finds a link inside shared text", () => {
+    expect(canonicalVideoUrl("תראה את זה https://youtube.com/shorts/qM5jviFhw9U?si=XYZ")).toBe("https://youtube.com/shorts/qM5jviFhw9U");
+    expect(canonicalVideoUrl("https://youtu.be/axgv7H_VQOo")).toBe("https://www.youtube.com/watch?v=axgv7H_VQOo");
+  });
+  it("returns null without a YouTube link", () => {
+    expect(canonicalVideoUrl("just text")).toBeNull();
+    expect(canonicalVideoUrl(null)).toBeNull();
+  });
+});
+
+describe("shortsSearchUrl", () => {
+  it("searches the exercise name with 'shorts'", () => {
+    expect(shortsSearchUrl(" פייס פול ")).toBe("https://www.youtube.com/results?search_query=%D7%A4%D7%99%D7%99%D7%A1%20%D7%A4%D7%95%D7%9C%20shorts");
+  });
+});

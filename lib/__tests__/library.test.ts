@@ -18,6 +18,9 @@ import {
   resolveExercise,
   splitTip,
   updateLibraryEntry,
+  applySuggestion,
+  resolveSuggestion,
+  setSuggestion,
 } from "../library";
 
 beforeEach(() => {
@@ -31,6 +34,7 @@ const entry = (o: Record<string, unknown> = {}) => ({
   tip: null as string | null,
   mediaId: null as string | null,
   shortUrl: null as string | null,
+  suggestedShortUrl: null as string | null,
   createdAt: new Date(0),
   ...o,
 });
@@ -218,5 +222,52 @@ describe("updateLibraryEntry", () => {
       { tip: "גב ישר\nסרטון הדגמה: https://youtube.com/shorts/HhkHXsNL2qs", mediaId: null },
       { tip: "גב ישר\nרק בשישי\nסרטון הדגמה: https://youtube.com/shorts/HhkHXsNL2qs", mediaId: null },
     ]);
+  });
+});
+
+describe("suggested Shorts", () => {
+  const S = "https://youtube.com/shorts/qM5jviFhw9U";
+  it("accept moves the suggestion into shortUrl", () => {
+    expect(applySuggestion({ shortUrl: null, suggestedShortUrl: S }, { action: "accept" })).toEqual({ shortUrl: S, suggestedShortUrl: null });
+  });
+  it("accept without a suggestion is an error", () => {
+    expect(applySuggestion({ shortUrl: null, suggestedShortUrl: null }, { action: "accept" })).toHaveProperty("error");
+  });
+  it("dismiss keeps the current Short and clears the suggestion", () => {
+    expect(applySuggestion({ shortUrl: "x", suggestedShortUrl: S }, { action: "dismiss" })).toEqual({ shortUrl: "x", suggestedShortUrl: null });
+  });
+  it("replace saves the pasted link in canonical form", () => {
+    expect(applySuggestion({ shortUrl: null, suggestedShortUrl: S }, { action: "replace", url: " https://www.youtube.com/shorts/HhkHXsNL2qs?si=abc " })).toEqual({
+      shortUrl: "https://youtube.com/shorts/HhkHXsNL2qs",
+      suggestedShortUrl: null,
+    });
+    expect(applySuggestion({ shortUrl: null, suggestedShortUrl: S }, { action: "replace", url: "hello" })).toHaveProperty("error");
+  });
+
+  it("setSuggestion rejects a non-YouTube link before reading", async () => {
+    expect(await setSuggestion(1, { id: 1 }, "https://example.com")).toHaveProperty("error");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("setSuggestion stores the link only as a suggestion", async () => {
+    fake.queue("select", [entry({ name: "תאומים" })], []);
+    const res = await setSuggestion(1, { name: "תאומים" }, "https://www.youtube.com/shorts/cc0k8cQxeEU");
+    expect(res).toMatchObject({ entry: { suggestedShortUrl: "https://youtube.com/shorts/cc0k8cQxeEU", shortUrl: null } });
+    expect(fake.of("update").map((c) => c.set)).toEqual([{ suggestedShortUrl: "https://youtube.com/shorts/cc0k8cQxeEU" }]);
+  });
+
+  it("accepting saves it for every workout (legacy copies refreshed)", async () => {
+    fake.queue("select", [entry({ suggestedShortUrl: S })], [], [{ id: 33, libraryId: 1, note: null }]);
+    const res = await resolveSuggestion(1, 1, { action: "accept" });
+    expect(res).toMatchObject({ entry: { shortUrl: S, suggestedShortUrl: null } });
+    const sets = fake.of("update").map((c) => c.set);
+    expect(sets[0]).toEqual({ shortUrl: S, suggestedShortUrl: null });
+    expect(sets[1]).toEqual({ tip: `סרטון הדגמה: ${S}`, mediaId: null });
+  });
+
+  it("skipping touches nothing but the suggestion", async () => {
+    fake.queue("select", [entry({ suggestedShortUrl: S })], []);
+    await resolveSuggestion(1, 1, { action: "dismiss" });
+    expect(fake.of("update").map((c) => c.set)).toEqual([{ shortUrl: null, suggestedShortUrl: null }]);
   });
 });

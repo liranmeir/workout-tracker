@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, sessions, setLogs, weightLogs, workouts } from "./schema";
 import { upsertWorkout } from "./workouts";
-import { ensureLibrary, libraryLookup, listLibrary, missingDemos, resolveExercise, updateLibraryEntry } from "./library";
+import { ensureLibrary, libraryLookup, listLibrary, missingDemos, resolveExercise, setSuggestion, updateLibraryEntry } from "./library";
 import { DAYS, addDays, israelDateKey, nextDue, weekdayOf } from "./days";
 import { cancelMove, loadMoves, moveWorkout, movesByWorkout } from "./moves";
 import catalog from "./exercise-catalog.json";
@@ -163,7 +163,7 @@ export function buildMcpServer(user: McpUser) {
     {
       title: "Exercise library",
       description:
-        `${user.name}'s exercise library: one entry per exercise name, shared by every workout that uses it. Each has library_id, name, tip (shared cues), media_id (animated GIF demo), short_url (YouTube Shorts), missing (["gif","short"] for what it lacks) and used_in (workout, exercise_id, per-workout note).`,
+        `${user.name}'s exercise library: one entry per exercise name, shared by every workout that uses it. Each has library_id, name, tip (shared cues), media_id (animated GIF demo), short_url (YouTube Shorts), suggested_short_url (a proposed Short waiting for the user's review), missing (["gif","short"] for what it lacks) and used_in (workout, exercise_id, per-workout note).`,
       inputSchema: { missing_only: z.boolean().optional().describe("Only exercises still missing a GIF or a Short") },
       annotations: { readOnlyHint: true },
     },
@@ -174,6 +174,7 @@ export function buildMcpServer(user: McpUser) {
         tip: e.tip,
         media_id: e.mediaId,
         short_url: e.shortUrl,
+        suggested_short_url: e.suggestedShortUrl,
         missing: missingDemos(e),
         used_in: e.usedIn.map((u) => ({ workout_id: u.workoutId, workout: u.workout, exercise_id: u.exerciseId, note: u.note })),
       }));
@@ -202,6 +203,27 @@ export function buildMcpServer(user: McpUser) {
       if ("error" in r) return fail(r.error);
       const e = r.entry;
       return json({ saved: true, library_id: e.id, name: e.name, tip: e.tip, media_id: e.mediaId, short_url: e.shortUrl, missing: missingDemos(e) });
+    },
+  );
+
+  server.registerTool(
+    "suggest_short",
+    {
+      title: "Suggest a YouTube Short for review",
+      description:
+        `Propose a YouTube Shorts demo for a library exercise without saving it: it appears in the app's "הצעות לסקירה" list, where ${user.name} watches it and taps accept, replace or skip. Use this instead of update_exercise when ${user.name} hasn't approved the link yet. Pass short_url '' to withdraw a suggestion.`,
+      inputSchema: {
+        library_id: z.number().int().optional(),
+        name: z.string().optional().describe("Exact exercise name, if no library_id"),
+        short_url: z.string().describe("YouTube Shorts link"),
+      },
+      annotations: { idempotentHint: true },
+    },
+    async (a) => {
+      if (a.library_id == null && !a.name?.trim()) return fail("pass library_id or name");
+      const r = await setSuggestion(userId, { id: a.library_id, name: a.name }, a.short_url);
+      if ("error" in r) return fail(r.error);
+      return json({ suggested: true, library_id: r.entry.id, name: r.entry.name, suggested_short_url: r.entry.suggestedShortUrl, current_short_url: r.entry.shortUrl });
     },
   );
 

@@ -13,6 +13,7 @@ export default async function ExercisesPage() {
     tip: e.tip ?? "",
     mediaId: e.mediaId ?? "",
     shortUrl: e.shortUrl ?? "",
+    suggestedShortUrl: e.suggestedShortUrl ?? "",
     workouts: [...new Set(e.usedIn.map((u) => u.workout))],
     missing: missingDemos(e),
   }));

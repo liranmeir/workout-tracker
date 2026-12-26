@@ -9,7 +9,7 @@ import { requireAdmin, requireUser, signIn, signOut, switchProfile } from "./aut
 import { createUser, regenerateMcpKey, setGuardian, setUserPassword } from "./admin";
 import { ownsSession, ownsWorkout } from "./access";
 import { upsertWorkout, type WorkoutInput } from "./workouts";
-import { updateLibraryEntry } from "./library";
+import { resolveSuggestion, updateLibraryEntry, type SuggestionAction } from "./library";
 import { findOrCreateSession, finishSessionAt, restartSessionClock, setSessionWeight, setSetDone } from "./sessions";
 
 /* ---------- auth ---------- */
@@ -108,6 +108,24 @@ export async function saveLibraryExercise(libraryId: number, input: { tip: strin
   if ("error" in res) return { error: res.error };
   revalidatePath("/exercises");
   return { ok: true as const, shortUrl: res.entry.shortUrl ?? "", tip: res.entry.tip ?? "", mediaId: res.entry.mediaId ?? "" };
+}
+
+/** Accept, replace (with a pasted link) or skip a suggested Short. */
+export async function actOnSuggestion(libraryId: number, a: SuggestionAction) {
+  const userId = await requireUser();
+  const res = await resolveSuggestion(userId, libraryId, a);
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/exercises");
+  return { ok: true as const, shortUrl: res.entry.shortUrl ?? "" };
+}
+
+/** Save just an exercise's Shorts link (one tap from the library list). */
+export async function saveShortUrl(libraryId: number, url: string) {
+  const userId = await requireUser();
+  const res = await updateLibraryEntry(userId, { id: libraryId }, { shortUrl: url });
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/exercises");
+  return { ok: true as const, shortUrl: res.entry.shortUrl ?? "" };
 }
 
 /* ---------- profiles ---------- */
