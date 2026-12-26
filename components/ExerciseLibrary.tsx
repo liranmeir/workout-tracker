@@ -44,7 +44,7 @@ function Item({ item, onSaved }: { item: LibraryItem; onSaved: (it: LibraryItem)
           {item.mediaId ? (
             <ExerciseDemo mediaId={item.mediaId} name={item.name} size="sq" still />
           ) : (
-            <span className="xph" aria-hidden="true">GIF?</span>
+            <span className="xph" aria-hidden="true">אין GIF</span>
           )}
         </span>
         <span className="xmain">

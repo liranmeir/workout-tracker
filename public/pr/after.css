@@ -269,7 +269,9 @@ main.tracker { padding-bottom: 150px; }
 /* exercise library: shared fields in the editor, and the /exercises page */
 .lib-box { border: 1.5px solid var(--hot-line); background: var(--hot-soft); border-radius: 14px; padding: 10px 12px 12px; }
 .lib-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.lib-tag { font: 700 13px var(--font-head); color: var(--hot-ink); }
+.lib-tag { font: 700 13px var(--font-head); color: var(--hot-ink); text-decoration: none; }
+.lib-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -6px 0 14px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); text-decoration: none; font-weight: 700; }
+.lib-link .meta { font-weight: 400; font-size: 13px; }
 .lib-head .meta { font-size: 12.5px; }
 .lib-filter { margin: 0 0 12px; }
 .lib-filter button { font-size: 14px; padding: 0 8px; }
@@ -277,7 +279,7 @@ main.tracker { padding-bottom: 150px; }
 .lib-item + .lib-item { border-top: 1px solid var(--line); }
 .lib-line { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: none; border: 0; cursor: pointer; text-align: start; }
 .lib-line[aria-expanded="true"] .chev { transform: rotate(180deg); }
-.lib-line .xph { font: 700 12px var(--font-head); }
+.lib-line .xph { font: 700 11px var(--font-head); text-align: center; }
 .lib-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .flag { font: 600 11.5px var(--font-head); padding: 1px 7px; border-radius: 6px; color: var(--hot-ink); background: var(--hot-soft); border: 1px solid var(--hot-line); }
 .flag.ok { color: var(--mute); background: transparent; border-color: var(--line); }

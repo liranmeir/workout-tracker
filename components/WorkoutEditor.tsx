@@ -215,7 +215,7 @@ export default function WorkoutEditor({ initial }: { initial?: WorkoutInput }) {
 
                   <div className="lib-box stack">
                     <div className="lib-head">
-                      <span className="lib-tag">📚 ספריית תרגילים</span>
+                      <Link href="/exercises" className="lib-tag">📚 ספריית תרגילים</Link>
                       <span className="meta">משותף לכל האימונים עם התרגיל הזה</span>
                     </div>
                     <label className="f">

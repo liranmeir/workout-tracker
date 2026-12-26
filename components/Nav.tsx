@@ -16,9 +16,6 @@ export default function Nav({ isAdmin = false }: { isAdmin?: boolean }) {
       <Link href="/history" className="tab" aria-current={cur("/history")}>
         <span aria-hidden>📅</span> היסטוריה
       </Link>
-      <Link href="/exercises" className="tab" aria-current={cur("/exercises")} aria-label="ספריית תרגילים">
-        <span aria-hidden>📚</span><span className="tab-text"> תרגילים</span>
-      </Link>
       {isAdmin && (
         <Link href="/admin" className="tab" aria-current={cur("/admin")} aria-label="ניהול משתמשים">
           <span aria-hidden>👥</span><span className="tab-text"> ניהול</span>
