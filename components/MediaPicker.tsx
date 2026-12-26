@@ -35,11 +35,11 @@ export default function MediaPicker({ value, onChange }: { value: string; onChan
 
   return (
     <div className="stack" style={{ gap: 6 }}>
-      <span className="meta">הדגמה</span>
+      <span className="meta">GIF הדגמה</span>
       <div className="media-row">
-        {value ? <ExerciseDemo mediaId={value} name={value.replaceAll("_", " ")} /> : <span className="meta">אין הדגמה</span>}
+        {value ? <ExerciseDemo mediaId={value} name={value.replaceAll("_", " ")} /> : <span className="meta">אין GIF</span>}
         <button type="button" className="btn small" onClick={() => setOpen((o) => !o)}>
-          {open ? "סגור חיפוש" : value ? "החלף" : "בחר הדגמה"}
+          {open ? "סגור חיפוש" : value ? "החלף" : "בחר GIF"}
         </button>
         {value && (
           <button type="button" className="btn small danger" onClick={() => onChange("")}>הסר</button>

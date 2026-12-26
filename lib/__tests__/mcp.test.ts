@@ -36,12 +36,14 @@ describe("mcp server", () => {
         "delete_workout",
         "get_history",
         "get_progress",
+        "list_exercises",
         "list_workouts",
         "log_workout",
         "reschedule_workout",
         "save_workout",
         "search_exercise_demos",
         "set_workout_day",
+        "update_exercise",
       ].sort(),
     );
   });
@@ -61,6 +63,8 @@ describe("mcp server", () => {
     fake.queue(
       "select",
       [{ id: 1, name: "A", dayOfWeek: 0, note: null }],
+      [], // library
+      [], // rows to link
       [{ id: 10, workoutId: 1, section: "s", name: "Squat", kind: "sets", sets: 3, reps: "8", pair: null, tip: null, defaultWeight: "20.00", mediaId: null }],
     );
     const [w] = JSON.parse((await call("list_workouts")).text);
@@ -75,6 +79,8 @@ describe("mcp server", () => {
       fake.queue(
         "select",
         [{ id: 3, name: "כוח – שישי", dayOfWeek: 5, note: null }],
+        [],
+        [],
         [],
         [{ id: 7, workoutId: 3, fromDate: "2026-12-25", toDate: "2026-12-26" }],
       );
@@ -143,11 +149,80 @@ describe("mcp server", () => {
     fake.queue(
       "select",
       [{ id: 1, name: "A", dayOfWeek: null, note: null }],
+      [],
+      [],
       [{ id: 10, workoutId: 1, section: "s", name: "Squat", kind: "sets", sets: 3, reps: "", pair: null, tip: null, defaultWeight: null, mediaId: null }],
     );
     fake.queue("insert", [{ id: 99 }]);
     const out = JSON.parse((await call("log_workout", { workout_id: 1, all_done: true })).text);
     expect(out).toMatchObject({ logged: true, session_id: 99, sets_logged: 3, unknown_exercise_ids: [] });
+  });
+
+  it("list_workouts shows the shared tip, GIF and Short from the library, and the workout's note", async () => {
+    const lib = { id: 4, userId: 1, name: "ירך אחורית", tip: "גב ישר", mediaId: "Hamstring_Stretch", shortUrl: "https://youtube.com/shorts/HhkHXsNL2qs", createdAt: new Date(0) };
+    fake.queue(
+      "select",
+      [{ id: 3, name: "כוח – שישי", dayOfWeek: 5, note: null }],
+      [lib],
+      [{ id: 49, name: "ירך אחורית", tip: "x", mediaId: null, libraryId: 4 }],
+      [{ id: 49, workoutId: 3, section: "סיום", name: "ירך אחורית", kind: "check", sets: 1, reps: "", pair: null, tip: "x", defaultWeight: null, mediaId: null, libraryId: 4, note: "רק בשישי" }],
+    );
+    const [w] = JSON.parse((await call("list_workouts")).text);
+    expect(w.exercises[0]).toMatchObject({
+      library_id: 4,
+      tip: "גב ישר",
+      note: "רק בשישי",
+      media_id: "Hamstring_Stretch",
+      short_url: "https://youtube.com/shorts/HhkHXsNL2qs",
+    });
+  });
+
+  it("list_exercises lists library entries in use with what they're missing", async () => {
+    fake.queue(
+      "select",
+      [
+        { id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) },
+        { id: 5, userId: 1, name: "ירך אחורית", tip: null, mediaId: "M", shortUrl: "https://youtube.com/shorts/HhkHXsNL2qs", createdAt: new Date(0) },
+        { id: 6, userId: 1, name: "לא בשימוש", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) },
+      ],
+      [],
+      [
+        { exerciseId: 51, libraryId: 4, workoutId: 3, workout: "כוח – שישי", note: null },
+        { exerciseId: 109, libraryId: 4, workoutId: 1, workout: "כוח – שלישי", note: null },
+        { exerciseId: 49, libraryId: 5, workoutId: 3, workout: "כוח – שישי", note: null },
+      ],
+    );
+    const list = JSON.parse((await call("list_exercises", { missing_only: true })).text);
+    expect(list).toEqual([
+      {
+        library_id: 4,
+        name: "תאומים",
+        tip: null,
+        media_id: null,
+        short_url: null,
+        missing: ["gif", "short"],
+        used_in: [
+          { workout_id: 3, workout: "כוח – שישי", exercise_id: 51, note: null },
+          { workout_id: 1, workout: "כוח – שלישי", exercise_id: 109, note: null },
+        ],
+      },
+    ]);
+  });
+
+  it("update_exercise needs an id or a name and validates the link", async () => {
+    expect(await call("update_exercise", { tip: "x" })).toEqual({ isError: true, text: "pass library_id or name" });
+    expect((await call("update_exercise", { library_id: 1, short_url: "https://example.com" })).isError).toBe(true);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("update_exercise saves a Short once for every workout", async () => {
+    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) }], [], [
+      { id: 51, libraryId: 4, note: null },
+      { id: 109, libraryId: 4, note: null },
+    ]);
+    const out = JSON.parse((await call("update_exercise", { name: "תאומים", short_url: "https://www.youtube.com/shorts/qM5jviFhw9U" })).text);
+    expect(out).toMatchObject({ saved: true, library_id: 4, short_url: "https://youtube.com/shorts/qM5jviFhw9U", missing: ["gif"] });
+    expect(fake.of("update")).toHaveLength(3);
   });
 
   it("search_exercise_demos matches all words and requires 2+ chars", async () => {
