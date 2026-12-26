@@ -9,6 +9,7 @@ import { requireAdmin, requireUser, signIn, signOut, switchProfile } from "./aut
 import { createUser, regenerateMcpKey, setGuardian, setUserPassword } from "./admin";
 import { ownsSession, ownsWorkout } from "./access";
 import { upsertWorkout, type WorkoutInput } from "./workouts";
+import { updateLibraryEntry } from "./library";
 import { findOrCreateSession, finishSessionAt, restartSessionClock, setSessionWeight, setSetDone } from "./sessions";
 
 /* ---------- auth ---------- */
@@ -97,6 +98,16 @@ export async function archiveWorkout(workoutId: number) {
   await db().update(workouts).set({ archived: true }).where(eq(workouts.id, workoutId));
   revalidatePath("/");
   redirect("/");
+}
+
+/* ---------- exercise library ---------- */
+
+export async function saveLibraryExercise(libraryId: number, input: { tip: string; mediaId: string; shortUrl: string }) {
+  const userId = await requireUser();
+  const res = await updateLibraryEntry(userId, { id: libraryId }, input);
+  if ("error" in res) return { error: res.error };
+  revalidatePath("/exercises");
+  return { ok: true as const, shortUrl: res.entry.shortUrl ?? "", tip: res.entry.tip ?? "", mediaId: res.entry.mediaId ?? "" };
 }
 
 /* ---------- profiles ---------- */

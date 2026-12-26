@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, sessions, setLogs, weightLogs, workouts } from "./schema";
 import { upsertWorkout } from "./workouts";
+import { ensureLibrary, libraryLookup, listLibrary, missingDemos, resolveExercise, updateLibraryEntry } from "./library";
 import { DAYS, addDays, israelDateKey, nextDue, weekdayOf } from "./days";
 import { cancelMove, loadMoves, moveWorkout, movesByWorkout } from "./moves";
 import catalog from "./exercise-catalog.json";
@@ -24,9 +25,14 @@ const exerciseSchema = z.object({
   sets: z.number().int().min(1).max(12).optional(),
   reps: z.string().optional().describe("Reps or time, e.g. '8–10', '40 שנ׳', '10 לכל צד'"),
   pair: z.string().optional().describe("Superset letter (A/B/C). Two consecutive exercises with the same letter are done alternately."),
-  tip: z.string().optional().describe("Short cues, one per line (shown behind a \"דגשים\" button)"),
   default_weight: z.number().min(0).optional().describe("Starting weight in kg"),
-  media_id: z.string().optional().describe("Demo id from search_exercise_demos"),
+  tip: z
+    .string()
+    .optional()
+    .describe("SHARED cues, one per line, saved in the exercise library and shown in every workout with this exercise name. Omit to keep the library's cues; '' clears them. For cues that belong to this workout only, use note."),
+  media_id: z.string().optional().describe("SHARED animated demo (GIF) id from search_exercise_demos. Omit to keep the library's; '' clears it."),
+  short_url: z.string().optional().describe("SHARED YouTube Shorts demo link. Omit to keep the library's; '' clears it."),
+  note: z.string().optional().describe("Extra cues for this workout only, shown after the shared cues. Omit to keep the current note."),
 });
 
 async function loadWorkouts(userId: number, ids?: number[]) {
@@ -36,6 +42,7 @@ async function loadWorkouts(userId: number, ids?: number[]) {
     .where(and(eq(workouts.userId, userId), ids ? inArray(workouts.id, ids) : eq(workouts.archived, false)))
     .orderBy(sql`${workouts.dayOfWeek} is null`, asc(workouts.dayOfWeek), asc(workouts.id));
   if (!ws.length) return [];
+  const find = libraryLookup(await ensureLibrary(userId));
   const exs = await db()
     .select()
     .from(exercises)
@@ -49,18 +56,25 @@ async function loadWorkouts(userId: number, ids?: number[]) {
     note: w.note,
     exercises: exs
       .filter((e) => e.workoutId === w.id)
-      .map((e) => ({
-        id: e.id,
-        section: e.section,
-        name: e.name,
-        kind: e.kind,
-        sets: e.sets,
-        reps: e.reps,
-        pair: e.pair,
-        tip: e.tip,
-        default_weight: e.defaultWeight == null ? null : Number(e.defaultWeight),
-        media_id: e.mediaId,
-      })),
+      .map((e) => {
+        const entry = find(e);
+        const r = resolveExercise(e, entry);
+        return {
+          id: e.id,
+          library_id: entry?.id ?? null,
+          section: e.section,
+          name: e.name,
+          kind: e.kind,
+          sets: e.sets,
+          reps: e.reps,
+          pair: e.pair,
+          default_weight: e.defaultWeight == null ? null : Number(e.defaultWeight),
+          tip: r.sharedTip,
+          note: r.note,
+          media_id: r.mediaId,
+          short_url: r.shortUrl,
+        };
+      }),
   }));
 }
 
@@ -106,7 +120,7 @@ export function buildMcpServer(user: McpUser) {
     {
       title: "Create or update a workout",
       description:
-        "Create a new workout (omit id) or replace an existing one (pass id). The exercises list is the complete, ordered list: exercises left out are removed from the plan (their history is kept). When editing, start from list_workouts and keep exercise ids. Weekday: 0=Sunday … 6=Saturday.",
+        "Create a new workout (omit id) or replace an existing one (pass id). The exercises list is the complete, ordered list: exercises left out are removed from the plan (their history is kept). When editing, start from list_workouts and keep exercise ids. Weekday: 0=Sunday … 6=Saturday. tip, media_id and short_url are shared through the exercise library by exercise name (omit them to keep what's saved); sets, reps, pair, weight, section and note belong to this workout. To change only an exercise's shared tip/demo/Short, use update_exercise.",
       inputSchema: {
         id: z.number().int().optional().describe("Workout id to update; omit to create"),
         name: z.string().min(1),
@@ -130,15 +144,64 @@ export function buildMcpServer(user: McpUser) {
           sets: e.sets ?? 3,
           reps: e.reps ?? "",
           pair: e.pair ?? "",
-          tip: e.tip ?? "",
           defaultWeight: e.default_weight == null ? "" : String(e.default_weight),
-          mediaId: e.media_id ?? "",
+          tip: e.tip,
+          mediaId: e.media_id,
+          shortUrl: e.short_url,
+          note: e.note,
         })),
         },
         userId,
       );
       if ("error" in res) return fail(res.error);
       return json({ saved: true, workout: (await loadWorkouts(userId, [res.id]))[0] });
+    },
+  );
+
+  server.registerTool(
+    "list_exercises",
+    {
+      title: "Exercise library",
+      description:
+        `${user.name}'s exercise library: one entry per exercise name, shared by every workout that uses it. Each has library_id, name, tip (shared cues), media_id (animated GIF demo), short_url (YouTube Shorts), missing (["gif","short"] for what it lacks) and used_in (workout, exercise_id, per-workout note).`,
+      inputSchema: { missing_only: z.boolean().optional().describe("Only exercises still missing a GIF or a Short") },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ missing_only }) => {
+      const list = (await listLibrary(userId)).map((e) => ({
+        library_id: e.id,
+        name: e.name,
+        tip: e.tip,
+        media_id: e.mediaId,
+        short_url: e.shortUrl,
+        missing: missingDemos(e),
+        used_in: e.usedIn.map((u) => ({ workout_id: u.workoutId, workout: u.workout, exercise_id: u.exerciseId, note: u.note })),
+      }));
+      return json(missing_only ? list.filter((e) => e.missing.length) : list);
+    },
+  );
+
+  server.registerTool(
+    "update_exercise",
+    {
+      title: "Edit an exercise in the library",
+      description:
+        "Change an exercise's shared cues, GIF demo or YouTube Shorts link once; every workout that has it shows the change. Identify it by library_id (from list_exercises / list_workouts) or exact name. Omitted fields stay as they are; '' clears a field. Per-workout sets/reps/weight and notes are edited with save_workout.",
+      inputSchema: {
+        library_id: z.number().int().optional(),
+        name: z.string().optional().describe("Exact exercise name, if no library_id"),
+        tip: z.string().optional().describe("Shared cues, one per line"),
+        media_id: z.string().optional().describe("Animated demo id from search_exercise_demos"),
+        short_url: z.string().optional().describe("YouTube Shorts link, e.g. https://youtube.com/shorts/<id>"),
+      },
+      annotations: { idempotentHint: true },
+    },
+    async (a) => {
+      if (a.library_id == null && !a.name?.trim()) return fail("pass library_id or name");
+      const r = await updateLibraryEntry(userId, { id: a.library_id, name: a.name }, { tip: a.tip, mediaId: a.media_id, shortUrl: a.short_url });
+      if ("error" in r) return fail(r.error);
+      const e = r.entry;
+      return json({ saved: true, library_id: e.id, name: e.name, tip: e.tip, media_id: e.mediaId, short_url: e.shortUrl, missing: missingDemos(e) });
     },
   );
 

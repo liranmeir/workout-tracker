@@ -59,6 +59,27 @@ export const workoutMoves = pgTable(
   (t) => [uniqueIndex("workout_moves_from_idx").on(t.workoutId, t.fromDate), index("workout_moves_to_idx").on(t.toDate)],
 );
 
+// One entry per exercise name per user: what stays the same in every workout that uses it.
+// Per-workout settings (sets, reps, pair, weight, section, order) stay on `exercises`.
+export const exerciseLibrary = pgTable(
+  "exercise_library",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // Cues, one per line (no video links: those live in shortUrl)
+    tip: text("tip"),
+    // id in the free-exercise-db catalog, shown as the animated (GIF-style) demo
+    mediaId: text("media_id"),
+    // YouTube Shorts (or video) demo link
+    shortUrl: text("short_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("exercise_library_user_name_idx").on(t.userId, t.name)],
+);
+
 export const exercises = pgTable(
   "exercises",
   {
@@ -73,10 +94,15 @@ export const exercises = pgTable(
     sets: integer("sets").notNull().default(3),
     reps: text("reps").notNull().default(""),
     pair: text("pair"),
+    // Legacy copy of the full cue text (library tip + note + video line), kept in sync for rollback.
     tip: text("tip"),
     defaultWeight: numeric("default_weight"),
     // id in the free-exercise-db catalog, used for the demo animation
     mediaId: text("media_id"),
+    // Shared tip, demo and Shorts link live in the library; null until linked by name (lib/library.ts).
+    libraryId: integer("library_id").references(() => exerciseLibrary.id, { onDelete: "set null" }),
+    // Extra cues for this workout only, shown after the library's tip.
+    note: text("note"),
     position: integer("position").notNull().default(0),
     // soft-delete so history survives edits
     archived: boolean("archived").notNull().default(false),
@@ -130,4 +156,5 @@ export const weightLogs = pgTable(
 export type User = typeof users.$inferSelect;
 export type Workout = typeof workouts.$inferSelect;
 export type Exercise = typeof exercises.$inferSelect;
+export type LibraryEntry = typeof exerciseLibrary.$inferSelect;
 export type WorkoutMove = typeof workoutMoves.$inferSelect;

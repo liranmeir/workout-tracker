@@ -38,7 +38,9 @@ npm run dev
 
 ## MCP (חיבור ל-Claude)
 השרת זמין ב-`/api/mcp/<MCP_SECRET_<USERNAME>>`, וכל סוד רואה רק את הנתונים של המשתמש שלו (Streamable HTTP, stateless).
-כלים: `list_workouts`, `save_workout`, `set_workout_day`, `delete_workout`, `get_history`, `get_progress`, `log_workout`, `search_exercise_demos`.
+כלים: `list_workouts`, `save_workout`, `set_workout_day`, `reschedule_workout`, `cancel_reschedule`, `delete_workout`, `get_history`, `get_progress`, `log_workout`, `search_exercise_demos`, `list_exercises`, `update_exercise`.
+
+ספריית תרגילים: דגשים, GIF (הדגמה מהקטלוג) וקישור Shorts נשמרים פעם אחת לכל שם תרגיל, לכל משתמש בנפרד, ומופיעים בכל אימון שהתרגיל בו. סטים, חזרות, משקל, סופרסט והערה לאימון נשארים לכל אימון.
 הסוד נמצא בנתיב, כך שהחיבור עובד כ-Custom Connector ב-claude.ai בלי OAuth. מי שיש לו את ה-URL יכול לקרוא ולשנות נתונים – לא לשתף אותו.
 להחלפת הסוד: לשנות את `MCP_SECRET_<USERNAME>` ב-Vercel, לעשות redeploy, ולעדכן את ה-URL בקונקטור.
 

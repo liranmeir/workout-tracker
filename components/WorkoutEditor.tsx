@@ -8,7 +8,7 @@ import { clampSets, exerciseSummary, sectionStarts, workoutTotals } from "@/lib/
 import MediaPicker from "./MediaPicker";
 
 const blank = (section = "חלק עיקרי"): ExerciseInput => ({
-  section, name: "", kind: "sets", sets: 3, reps: "10", pair: "", tip: "", defaultWeight: "", mediaId: "",
+  section, name: "", kind: "sets", sets: 3, reps: "10", pair: "", tip: "", defaultWeight: "", mediaId: "", shortUrl: "", note: "",
 });
 
 type Row = { key: number; ex: ExerciseInput };
@@ -213,11 +213,31 @@ export default function WorkoutEditor({ initial }: { initial?: WorkoutInput }) {
                     )}
                   </div>
 
+                  <div className="lib-box stack">
+                    <div className="lib-head">
+                      <span className="lib-tag">📚 ספריית תרגילים</span>
+                      <span className="meta">משותף לכל האימונים עם התרגיל הזה</span>
+                    </div>
+                    <label className="f">
+                      דגשים (דגש בכל שורה)
+                      <textarea rows={3} value={e.tip ?? ""} onChange={(ev) => setEx(r.key, { tip: ev.target.value })} />
+                    </label>
+                    <MediaPicker value={e.mediaId ?? ""} onChange={(mediaId) => setEx(r.key, { mediaId })} />
+                    <label className="f">
+                      קישור Shorts
+                      <input
+                        dir="ltr"
+                        inputMode="url"
+                        value={e.shortUrl ?? ""}
+                        placeholder="https://youtube.com/shorts/…"
+                        onChange={(ev) => setEx(r.key, { shortUrl: ev.target.value })}
+                      />
+                    </label>
+                  </div>
                   <label className="f">
-                    דגשים (אופציונלי – דגש בכל שורה)
-                    <textarea rows={3} value={e.tip} onChange={(ev) => setEx(r.key, { tip: ev.target.value })} />
+                    הערה לאימון הזה בלבד (אופציונלי)
+                    <textarea rows={2} value={e.note ?? ""} onChange={(ev) => setEx(r.key, { note: ev.target.value })} />
                   </label>
-                  <MediaPicker value={e.mediaId} onChange={(mediaId) => setEx(r.key, { mediaId })} />
 
                   <div className="row ex-foot">
                     <button type="button" className="btn small danger" onClick={() => remove(r.key)}>הסר תרגיל</button>
