@@ -57,6 +57,13 @@
       "when": 1798293034656,
       "tag": "0007_exercise_library",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798295573721,
+      "tag": "0008_short_suggestions",
+      "breakpoints": true
     }
   ]
 }

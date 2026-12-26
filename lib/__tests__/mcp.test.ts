@@ -43,6 +43,7 @@ describe("mcp server", () => {
         "save_workout",
         "search_exercise_demos",
         "set_workout_day",
+        "suggest_short",
         "update_exercise",
       ].sort(),
     );
@@ -200,6 +201,7 @@ describe("mcp server", () => {
         tip: null,
         media_id: null,
         short_url: null,
+        suggested_short_url: undefined,
         missing: ["gif", "short"],
         used_in: [
           { workout_id: 3, workout: "כוח – שישי", exercise_id: 51, note: null },
@@ -223,6 +225,13 @@ describe("mcp server", () => {
     const out = JSON.parse((await call("update_exercise", { name: "תאומים", short_url: "https://www.youtube.com/shorts/qM5jviFhw9U" })).text);
     expect(out).toMatchObject({ saved: true, library_id: 4, short_url: "https://youtube.com/shorts/qM5jviFhw9U", missing: ["gif"] });
     expect(fake.of("update")).toHaveLength(3);
+  });
+
+  it("suggest_short stores a suggestion, not the Short", async () => {
+    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, suggestedShortUrl: null, createdAt: new Date(0) }], []);
+    const out = JSON.parse((await call("suggest_short", { name: "תאומים", short_url: "https://www.youtube.com/shorts/cc0k8cQxeEU" })).text);
+    expect(out).toEqual({ suggested: true, library_id: 4, name: "תאומים", suggested_short_url: "https://youtube.com/shorts/cc0k8cQxeEU", current_short_url: null });
+    expect(fake.of("update").map((c) => c.set)).toEqual([{ suggestedShortUrl: "https://youtube.com/shorts/cc0k8cQxeEU" }]);
   });
 
   it("search_exercise_demos matches all words and requires 2+ chars", async () => {
