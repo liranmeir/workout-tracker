@@ -66,6 +66,7 @@ describe("mcp server", () => {
       [{ id: 1, name: "A", dayOfWeek: 0, note: null }],
       [], // library
       [], // rows to link
+      [], // shared library admin (none)
       [{ id: 10, workoutId: 1, section: "s", name: "Squat", kind: "sets", sets: 3, reps: "8", pair: null, tip: null, defaultWeight: "20.00", mediaId: null }],
     );
     const [w] = JSON.parse((await call("list_workouts")).text);
@@ -80,6 +81,7 @@ describe("mcp server", () => {
       fake.queue(
         "select",
         [{ id: 3, name: "כוח – שישי", dayOfWeek: 5, note: null }],
+        [],
         [],
         [],
         [],
@@ -152,6 +154,7 @@ describe("mcp server", () => {
       [{ id: 1, name: "A", dayOfWeek: null, note: null }],
       [],
       [],
+      [],
       [{ id: 10, workoutId: 1, section: "s", name: "Squat", kind: "sets", sets: 3, reps: "", pair: null, tip: null, defaultWeight: null, mediaId: null }],
     );
     fake.queue("insert", [{ id: 99 }]);
@@ -166,6 +169,7 @@ describe("mcp server", () => {
       [{ id: 3, name: "כוח – שישי", dayOfWeek: 5, note: null }],
       [lib],
       [{ id: 49, name: "ירך אחורית", tip: "x", mediaId: null, libraryId: 4 }],
+      [],
       [{ id: 49, workoutId: 3, section: "סיום", name: "ירך אחורית", kind: "check", sets: 1, reps: "", pair: null, tip: "x", defaultWeight: null, mediaId: null, libraryId: 4, note: "רק בשישי" }],
     );
     const [w] = JSON.parse((await call("list_workouts")).text);
@@ -187,6 +191,7 @@ describe("mcp server", () => {
         { id: 6, userId: 1, name: "לא בשימוש", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) },
       ],
       [],
+      [],
       [
         { exerciseId: 51, libraryId: 4, workoutId: 3, workout: "כוח – שישי", note: null },
         { exerciseId: 109, libraryId: 4, workoutId: 1, workout: "כוח – שלישי", note: null },
@@ -203,6 +208,8 @@ describe("mcp server", () => {
         short_url: null,
         suggested_short_url: undefined,
         missing: ["gif", "short"],
+        shared: false,
+        overrides: [],
         used_in: [
           { workout_id: 3, workout: "כוח – שישי", exercise_id: 51, note: null },
           { workout_id: 1, workout: "כוח – שלישי", exercise_id: 109, note: null },
@@ -218,7 +225,7 @@ describe("mcp server", () => {
   });
 
   it("update_exercise saves a Short once for every workout", async () => {
-    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) }], [], [
+    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, createdAt: new Date(0) }], [], [], [], [
       { id: 51, libraryId: 4, note: null },
       { id: 109, libraryId: 4, note: null },
     ]);
@@ -228,7 +235,7 @@ describe("mcp server", () => {
   });
 
   it("suggest_short stores a suggestion, not the Short", async () => {
-    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, suggestedShortUrl: null, createdAt: new Date(0) }], []);
+    fake.queue("select", [{ id: 4, userId: 1, name: "תאומים", tip: null, mediaId: null, shortUrl: null, suggestedShortUrl: null, sharedId: null, createdAt: new Date(0) }], []);
     const out = JSON.parse((await call("suggest_short", { name: "תאומים", short_url: "https://www.youtube.com/shorts/cc0k8cQxeEU" })).text);
     expect(out).toEqual({ suggested: true, library_id: 4, name: "תאומים", suggested_short_url: "https://youtube.com/shorts/cc0k8cQxeEU", current_short_url: null });
     expect(fake.of("update").map((c) => c.set)).toEqual([{ suggestedShortUrl: "https://youtube.com/shorts/cc0k8cQxeEU" }]);

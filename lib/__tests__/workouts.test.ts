@@ -22,6 +22,8 @@ vi.mock("../library", async (orig) => {
       return { entry, changed: lib.changed.has(name) };
     }),
     syncLegacy: vi.fn(async (entries: Entry[]) => void lib.synced.push(entries)),
+    sharedLibrary: vi.fn(async () => new Map()),
+    linkShared: vi.fn(async () => {}),
   };
 });
 

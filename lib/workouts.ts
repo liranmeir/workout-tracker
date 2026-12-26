@@ -1,7 +1,7 @@
 import { and, eq, notInArray } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, workouts, type LibraryEntry } from "./schema";
-import { cleanMediaId, ensureLibrary, entryFor, entryPatch, legacyTip, syncLegacy } from "./library";
+import { cleanMediaId, ensureLibrary, entryFor, entryPatch, legacyTip, linkShared, mergeShared, sharedLibrary, syncLegacy } from "./library";
 
 export type ExerciseInput = {
   id?: number;
@@ -60,7 +60,11 @@ export async function upsertWorkout(input: WorkoutInput, userId: number): Promis
     )[0].id;
   }
 
-  const lib = new Map([...(await ensureLibrary(userId)).values()].map((l) => [l.name, l]));
+  const own = await ensureLibrary(userId);
+  const shared = await sharedLibrary(userId);
+  await linkShared(own, shared);
+  const sharedById = new Map([...shared.values()].map((s) => [s.id, s]));
+  const lib = new Map([...own.values()].map((l) => [l.name, l]));
 
   // Rows without an id reuse an existing exercise with the same name, so history stays linked.
   const existing = await db()
@@ -76,8 +80,9 @@ export async function upsertWorkout(input: WorkoutInput, userId: number): Promis
   for (const [i, e] of rows.entries()) {
     const w = clean(e.defaultWeight).replace(",", ".");
     const exName = clean(e.name);
-    const { entry, changed: didChange } = await entryFor(userId, lib, exName, patches[i]);
-    if (didChange) changed.set(entry.id, entry);
+    const { entry: raw, changed: didChange } = await entryFor(userId, lib, exName, patches[i], shared);
+    if (didChange) changed.set(raw.id, raw);
+    const entry = mergeShared(raw, raw.sharedId != null ? sharedById.get(raw.sharedId) : null);
     const id = e.id ?? byName.get(exName);
     const isUpdate = !!id && (validIds.has(id) || !!e.id);
     const note = e.note !== undefined ? orNull(e.note) : isUpdate ? (notes.get(id!) ?? null) : null;

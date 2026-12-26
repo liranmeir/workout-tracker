@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { exercises, sessions, setLogs, weightLogs, workouts } from "./schema";
 import { upsertWorkout } from "./workouts";
-import { ensureLibrary, libraryLookup, listLibrary, missingDemos, resolveExercise, setSuggestion, updateLibraryEntry } from "./library";
+import { effectiveLibrary, libraryLookup, listLibrary, missingDemos, resolveExercise, setSuggestion, updateLibraryEntry } from "./library";
 import { DAYS, addDays, israelDateKey, nextDue, weekdayOf } from "./days";
 import { cancelMove, loadMoves, moveWorkout, movesByWorkout } from "./moves";
 import catalog from "./exercise-catalog.json";
@@ -42,7 +42,7 @@ async function loadWorkouts(userId: number, ids?: number[]) {
     .where(and(eq(workouts.userId, userId), ids ? inArray(workouts.id, ids) : eq(workouts.archived, false)))
     .orderBy(sql`${workouts.dayOfWeek} is null`, asc(workouts.dayOfWeek), asc(workouts.id));
   if (!ws.length) return [];
-  const find = libraryLookup(await ensureLibrary(userId));
+  const find = libraryLookup(await effectiveLibrary(userId));
   const exs = await db()
     .select()
     .from(exercises)
@@ -163,7 +163,7 @@ export function buildMcpServer(user: McpUser) {
     {
       title: "Exercise library",
       description:
-        `${user.name}'s exercise library: one entry per exercise name, shared by every workout that uses it. Each has library_id, name, tip (shared cues), media_id (animated GIF demo), short_url (YouTube Shorts), suggested_short_url (a proposed Short waiting for the user's review), missing (["gif","short"] for what it lacks) and used_in (workout, exercise_id, per-workout note).`,
+        `${user.name}'s exercise library: one entry per exercise name, shared by every workout that uses it. Each has library_id, name, tip (shared cues), media_id (animated GIF demo), short_url (YouTube Shorts), suggested_short_url (a proposed Short waiting for the user's review), missing (["gif","short"] for what it lacks), shared (true when it follows the admin's shared library), overrides (fields this user changed from the shared value, for them only) and used_in (workout, exercise_id, per-workout note).`,
       inputSchema: { missing_only: z.boolean().optional().describe("Only exercises still missing a GIF or a Short") },
       annotations: { readOnlyHint: true },
     },
@@ -176,6 +176,8 @@ export function buildMcpServer(user: McpUser) {
         short_url: e.shortUrl,
         suggested_short_url: e.suggestedShortUrl,
         missing: missingDemos(e),
+        shared: e.shared,
+        overrides: e.overrides,
         used_in: e.usedIn.map((u) => ({ workout_id: u.workoutId, workout: u.workout, exercise_id: u.exerciseId, note: u.note })),
       }));
       return json(missing_only ? list.filter((e) => e.missing.length) : list);
@@ -187,7 +189,7 @@ export function buildMcpServer(user: McpUser) {
     {
       title: "Edit an exercise in the library",
       description:
-        "Change an exercise's shared cues, GIF demo or YouTube Shorts link once; every workout that has it shows the change. Identify it by library_id (from list_exercises / list_workouts) or exact name. Omitted fields stay as they are; '' clears a field. Per-workout sets/reps/weight and notes are edited with save_workout.",
+        "Change an exercise's shared cues, GIF demo or YouTube Shorts link once; every workout that has it shows the change. The admin's library is shared with every user: when the admin edits, everyone who hasn't overridden that field sees it; when another user edits an exercise that follows the shared library, the change is theirs only, and '' brings back the shared value. Identify it by library_id (from list_exercises / list_workouts) or exact name. Omitted fields stay as they are; '' clears a field. Per-workout sets/reps/weight and notes are edited with save_workout.",
       inputSchema: {
         library_id: z.number().int().optional(),
         name: z.string().optional().describe("Exact exercise name, if no library_id"),
@@ -202,7 +204,7 @@ export function buildMcpServer(user: McpUser) {
       const r = await updateLibraryEntry(userId, { id: a.library_id, name: a.name }, { tip: a.tip, mediaId: a.media_id, shortUrl: a.short_url });
       if ("error" in r) return fail(r.error);
       const e = r.entry;
-      return json({ saved: true, library_id: e.id, name: e.name, tip: e.tip, media_id: e.mediaId, short_url: e.shortUrl, missing: missingDemos(e) });
+      return json({ saved: true, library_id: e.id, name: e.name, tip: e.tip, media_id: e.mediaId, short_url: e.shortUrl, missing: missingDemos(e), shared: e.shared, overrides: e.overrides });
     },
   );
 

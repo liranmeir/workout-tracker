@@ -1,6 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "./db";
-import { exerciseLibrary, exercises, workouts, type LibraryEntry } from "./schema";
+import { exerciseLibrary, exercises, users, workouts, type LibraryEntry } from "./schema";
 import { canonicalVideoUrl } from "./youtube";
 
 /*
@@ -9,6 +9,10 @@ import { canonicalVideoUrl } from "./youtube";
  * optional per-workout note. Rows are linked by name; anything not linked yet (old rows, rows
  * written by an older deploy) is linked on the next read by ensureLibrary, without touching the
  * row's own tip/media_id, which stay as a legacy copy for rollback.
+ *
+ * Shared library: the admin's entries are the defaults for everyone. Another user's entry with the
+ * same exercise follows the admin's (shared_id); a field the user sets overrides it for that user
+ * only, and an empty field shows the shared value. Exercises the admin doesn't have stay private.
  */
 
 export type LibraryFields = { tip: string | null; mediaId: string | null; shortUrl: string | null };
@@ -106,6 +110,90 @@ export function resolveExercise(
   return { tip: composeTip(entry.tip, note), sharedTip: entry.tip, note, mediaId: entry.mediaId, shortUrl: entry.shortUrl };
 }
 
+/* ---------- shared library ---------- */
+
+const FIELDS = ["tip", "mediaId", "shortUrl"] as const;
+export type LibraryField = (typeof FIELDS)[number];
+
+/** An entry as the user sees it: their own fields, falling back to the shared entry it follows. */
+export type EffectiveEntry = LibraryEntry & {
+  /** Follows an entry of the shared library. */
+  shared: boolean;
+  /** Fields this user changed from the shared value (only for them). */
+  overrides: LibraryField[];
+  /** The shared values, for "back to the shared one". Null when the entry is not shared. */
+  sharedFields: LibraryFields | null;
+  /** What is stored on the entry itself (empty = follows the shared value). */
+  own: LibraryFields;
+};
+
+const pick = (e: LibraryFields): LibraryFields => ({ tip: e.tip, mediaId: e.mediaId, shortUrl: e.shortUrl });
+
+/** Merges a user's entry with the shared entry it follows (own non-empty fields win). Pure. */
+export function mergeShared(own: LibraryEntry, shared: LibraryFields | undefined | null): EffectiveEntry {
+  if (!shared) return { ...own, shared: false, overrides: [], sharedFields: null, own: pick(own) };
+  const out = { ...own };
+  const overrides: LibraryField[] = [];
+  for (const f of FIELDS) {
+    if (own[f] == null) out[f] = shared[f];
+    else if (own[f] !== shared[f]) overrides.push(f);
+  }
+  return { ...out, shared: true, overrides, sharedFields: pick(shared), own: pick(own) };
+}
+
+/**
+ * A patch as stored on an entry that follows `shared`: a value equal to the shared one is stored
+ * empty (keeps following it, also after the admin changes it), and empty means "back to the shared
+ * one". Entries that don't follow anything store the patch as is. Pure.
+ */
+export function toOwn(patch: Partial<LibraryFields>, shared: LibraryFields | undefined | null): Partial<LibraryFields> {
+  if (!shared) return patch;
+  const out: Partial<LibraryFields> = {};
+  for (const [k, v] of Object.entries(patch) as [LibraryField, string | null][]) out[k] = v != null && v === shared[k] ? null : v;
+  return out;
+}
+
+/** The user whose library is shared with everyone: the first admin. */
+export async function curatorId(): Promise<number | null> {
+  const [u] = await db().select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).orderBy(asc(users.id)).limit(1);
+  return u?.id ?? null;
+}
+
+/** The shared library by exercise name, or an empty map for the admin (whose library it is). */
+export async function sharedLibrary(userId: number): Promise<Map<string, LibraryEntry>> {
+  const cur = await curatorId();
+  if (cur == null || cur === userId) return new Map();
+  const rows = await db().select().from(exerciseLibrary).where(eq(exerciseLibrary.userId, cur));
+  return new Map(rows.map((r) => [r.name, r]));
+}
+
+/** Links the user's entries to shared entries with exactly the same name (a link set by hand stays). */
+export async function linkShared(lib: Map<number, LibraryEntry>, shared: Map<string, LibraryEntry>) {
+  for (const e of lib.values()) {
+    if (e.sharedId != null) continue;
+    const s = shared.get(e.name);
+    if (!s) continue;
+    await db().update(exerciseLibrary).set({ sharedId: s.id }).where(eq(exerciseLibrary.id, e.id));
+    lib.set(e.id, { ...e, sharedId: s.id });
+  }
+}
+
+/** Merges entries with the shared entries they follow (looked up by id, so hand-made links work too). */
+export async function withShared(entries: LibraryEntry[], known: Iterable<LibraryEntry> = []): Promise<Map<number, EffectiveEntry>> {
+  const byId = new Map<number, LibraryEntry>([...known].map((s) => [s.id, s]));
+  const need = [...new Set(entries.map((e) => e.sharedId).filter((x): x is number => x != null && !byId.has(x)))];
+  if (need.length) for (const s of await db().select().from(exerciseLibrary).where(inArray(exerciseLibrary.id, need))) byId.set(s.id, s);
+  return new Map(entries.map((e) => [e.id, mergeShared(e, e.sharedId != null ? byId.get(e.sharedId) : null)]));
+}
+
+/** The user's library as they see it: linked to the shared library, with their overrides on top. */
+export async function effectiveLibrary(userId: number): Promise<Map<number, EffectiveEntry>> {
+  const lib = await ensureLibrary(userId);
+  const shared = await sharedLibrary(userId);
+  await linkShared(lib, shared);
+  return withShared([...lib.values()], shared.values());
+}
+
 /** "gif" / "short" for each demo an entry is still missing. */
 export const missingDemos = (e: LibraryFields) => [...(e.mediaId ? [] : ["gif"]), ...(e.shortUrl ? [] : ["short"])];
 
@@ -159,16 +247,22 @@ export async function ensureLibrary(userId: number): Promise<Map<number, Library
   return byId;
 }
 
-/** Rewrites the legacy tip/media_id copy on every current row linked to these entries. */
+/**
+ * Rewrites the legacy tip/media_id copy on every current row linked to these entries, or to an entry
+ * that follows one of them (a change to the shared library shows in other users' rows too).
+ */
 export async function syncLegacy(entries: LibraryEntry[]) {
   if (!entries.length) return;
-  const by = new Map(entries.map((e) => [e.id, e]));
+  const ids = entries.map((e) => e.id);
+  const followers = await db().select().from(exerciseLibrary).where(inArray(exerciseLibrary.sharedId, ids));
+  const all = new Map([...entries, ...followers].map((e) => [e.id, e]));
+  const eff = await withShared([...all.values()], entries);
   const rows = await db()
     .select({ id: exercises.id, libraryId: exercises.libraryId, note: exercises.note })
     .from(exercises)
-    .where(and(inArray(exercises.libraryId, [...by.keys()]), eq(exercises.archived, false)));
+    .where(and(inArray(exercises.libraryId, [...all.keys()]), eq(exercises.archived, false)));
   for (const r of rows) {
-    const e = by.get(r.libraryId!)!;
+    const e = eff.get(r.libraryId!)!;
     await db()
       .update(exercises)
       .set({ tip: legacyTip(e.tip, r.note, e.shortUrl), mediaId: e.mediaId })
@@ -184,29 +278,34 @@ export async function updateLibraryEntry(
   userId: number,
   ref: { id?: number; name?: string },
   input: EntryInput,
-): Promise<{ entry: LibraryEntry } | { error: string }> {
+): Promise<{ entry: EffectiveEntry } | { error: string }> {
   const p = entryPatch(input);
   if ("error" in p) return p;
 
-  const lib = await ensureLibrary(userId);
+  const lib = await effectiveLibrary(userId);
   const want = ref.name?.trim();
-  const entry = ref.id != null ? lib.get(ref.id) : [...lib.values()].find((e) => e.name === want);
-  if (!entry) return { error: `exercise ${ref.id ?? want ?? ""} not found in the library` };
+  const shown = ref.id != null ? lib.get(ref.id) : [...lib.values()].find((e) => e.name === want);
+  if (!shown) return { error: `exercise ${ref.id ?? want ?? ""} not found in the library` };
 
-  const diff = changes(entry, p.patch);
-  if (!Object.keys(diff).length) return { entry };
+  const diff = changes(shown.own, toOwn(p.patch, shown.sharedFields));
+  if (!Object.keys(diff).length) return { entry: shown };
   await db()
     .update(exerciseLibrary)
     .set(diff)
-    .where(and(eq(exerciseLibrary.id, entry.id), eq(exerciseLibrary.userId, userId)));
-  const result = { ...entry, ...diff };
-  await syncLegacy([result]);
-  return { entry: result };
+    .where(and(eq(exerciseLibrary.id, shown.id), eq(exerciseLibrary.userId, userId)));
+  const raw = { ...stripEffective(shown), ...diff };
+  await syncLegacy([raw]);
+  return { entry: mergeShared(raw, shown.sharedFields) };
+}
+
+function stripEffective(e: EffectiveEntry): LibraryEntry {
+  const { shared: _s, overrides: _o, sharedFields: _f, own, ...rest } = e;
+  return { ...rest, ...own };
 }
 
 /** The user's library entries in use, each with the workouts that use it. */
 export async function listLibrary(userId: number) {
-  const lib = await ensureLibrary(userId);
+  const lib = await effectiveLibrary(userId);
   const rows = await db()
     .select({ exerciseId: exercises.id, libraryId: exercises.libraryId, workoutId: workouts.id, workout: workouts.name, note: exercises.note })
     .from(exercises)
@@ -250,16 +349,20 @@ export async function entryFor(
   byName: Map<string, LibraryEntry>,
   name: string,
   patch: Partial<LibraryFields>,
+  shared: Map<string, LibraryEntry> = new Map(),
 ): Promise<{ entry: LibraryEntry; changed: boolean }> {
   const found = byName.get(name);
   if (!found) {
-    const values = { userId, name, tip: patch.tip ?? null, mediaId: patch.mediaId ?? null, shortUrl: patch.shortUrl ?? null };
+    const s = shared.get(name);
+    const p = toOwn(patch, s);
+    const values = { userId, name, tip: p.tip ?? null, mediaId: p.mediaId ?? null, shortUrl: p.shortUrl ?? null, sharedId: s?.id ?? null };
     let [entry] = await db().insert(exerciseLibrary).values(values).onConflictDoNothing().returning();
     if (!entry) [entry] = await db().select().from(exerciseLibrary).where(and(eq(exerciseLibrary.userId, userId), eq(exerciseLibrary.name, name)));
     byName.set(name, entry);
     return { entry, changed: false };
   }
-  const diff = changes(found, patch);
+  const s = found.sharedId != null ? [...shared.values()].find((x) => x.id === found.sharedId) : undefined;
+  const diff = changes(found, toOwn(patch, s));
   if (!Object.keys(diff).length) return { entry: found, changed: false };
   await db().update(exerciseLibrary).set(diff).where(eq(exerciseLibrary.id, found.id));
   const entry = { ...found, ...diff };
@@ -268,7 +371,7 @@ export async function entryFor(
 }
 
 /** Finds an exercise's library entry by name (the key), falling back to its link. */
-export function libraryLookup(lib: Map<number, LibraryEntry>) {
+export function libraryLookup<T extends LibraryEntry>(lib: Map<number, T>) {
   const byName = new Map([...lib.values()].map((l) => [l.name, l]));
   return (e: { name: string; libraryId?: number | null }) => byName.get(e.name) ?? (e.libraryId != null ? lib.get(e.libraryId) : undefined);
 }
@@ -293,13 +396,13 @@ export function applySuggestion(
 }
 
 async function findEntry(userId: number, ref: { id?: number; name?: string }) {
-  const lib = await ensureLibrary(userId);
+  const lib = await effectiveLibrary(userId);
   const want = ref.name?.trim();
   return ref.id != null ? lib.get(ref.id) : [...lib.values()].find((e) => e.name === want);
 }
 
 /** Propose a Short for an exercise. It shows only in the library's review list until the user accepts it. */
-export async function setSuggestion(userId: number, ref: { id?: number; name?: string }, url: string | null): Promise<{ entry: LibraryEntry } | { error: string }> {
+export async function setSuggestion(userId: number, ref: { id?: number; name?: string }, url: string | null): Promise<{ entry: EffectiveEntry } | { error: string }> {
   const clean = normalizeVideoUrl(url);
   if (clean === undefined) return { error: "קישור Shorts לא תקין (צריך קישור של YouTube)" };
   const entry = await findEntry(userId, ref);
@@ -311,18 +414,22 @@ export async function setSuggestion(userId: number, ref: { id?: number; name?: s
   return { entry: { ...entry, suggestedShortUrl: clean } };
 }
 
-/** Accept, replace or skip an exercise's suggested Short. Accepting or replacing saves it for every workout. */
-export async function resolveSuggestion(userId: number, id: number, a: SuggestionAction): Promise<{ entry: LibraryEntry } | { error: string }> {
+/**
+ * Accept, replace or skip an exercise's suggested Short. Accepting or replacing saves it for every
+ * workout (for a user who follows the shared library: for them only).
+ */
+export async function resolveSuggestion(userId: number, id: number, a: SuggestionAction): Promise<{ entry: EffectiveEntry } | { error: string }> {
   if (a.action === "replace" && !normalizeVideoUrl(a.url)) return { error: "צריך קישור של YouTube" };
   const entry = await findEntry(userId, { id });
   if (!entry) return { error: `exercise ${id} not found in the library` };
-  const next = applySuggestion(entry, a);
+  const next = applySuggestion({ shortUrl: entry.own.shortUrl, suggestedShortUrl: entry.suggestedShortUrl }, a);
   if ("error" in next) return next;
+  const write = { shortUrl: toOwn({ shortUrl: next.shortUrl }, entry.sharedFields).shortUrl ?? null, suggestedShortUrl: null };
   await db()
     .update(exerciseLibrary)
-    .set(next)
+    .set(write)
     .where(and(eq(exerciseLibrary.id, entry.id), eq(exerciseLibrary.userId, userId)));
-  const result = { ...entry, ...next };
-  if (result.shortUrl !== entry.shortUrl) await syncLegacy([result]);
-  return { entry: result };
+  const raw = { ...stripEffective(entry), ...write };
+  if (write.shortUrl !== entry.own.shortUrl) await syncLegacy([raw]);
+  return { entry: mergeShared(raw, entry.sharedFields) };
 }

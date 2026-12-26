@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { exercises, sessions, setLogs, weightLogs, workouts } from "@/lib/schema";
 import { requireUser } from "@/lib/auth";
 import Tracker, { type TrackerExercise } from "@/components/Tracker";
-import { ensureLibrary, libraryLookup, resolveExercise } from "@/lib/library";
+import { effectiveLibrary, libraryLookup, resolveExercise } from "@/lib/library";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     .where(and(eq(sessions.id, id), eq(workouts.userId, userId)));
   if (!s) notFound();
 
-  const find = libraryLookup(await ensureLibrary(userId));
+  const find = libraryLookup(await effectiveLibrary(userId));
   const [exs, done, weights] = await Promise.all([
     db().select().from(exercises).where(and(eq(exercises.workoutId, s.workoutId), eq(exercises.archived, false))).orderBy(asc(exercises.position)),
     db().select().from(setLogs).where(eq(setLogs.sessionId, id)),
