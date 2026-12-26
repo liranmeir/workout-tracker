@@ -29,6 +29,8 @@ export type TrackerExercise = {
   pair: string | null;
   tip: string | null;
   mediaId: string | null;
+  /** YouTube Shorts link from the exercise library. */
+  videoUrl?: string | null;
   lastWeight: string | null;
   suggested: string | null;
 };
@@ -256,7 +258,7 @@ export default function Tracker(p: Props) {
     const open = focusId === e.id && !p.finished;
     const isNow = next?.id === e.id;
     const firstOpen = sets.findIndex((d) => !d);
-    const video = youtubeIdFromText(e.tip);
+    const video = youtubeIdFromText(e.videoUrl) ?? youtubeIdFromText(e.tip);
     const cues = cuesWithoutVideo(parseCues(e.tip));
     const timed = parseTimed(e.reps);
     const w = weights[e.id] ?? "";

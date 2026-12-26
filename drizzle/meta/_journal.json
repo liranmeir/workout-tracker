@@ -50,6 +50,13 @@
       "when": 1798177018172,
       "tag": "0006_workout_moves",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798293034656,
+      "tag": "0007_exercise_library",
+      "breakpoints": true
     }
   ]
 }

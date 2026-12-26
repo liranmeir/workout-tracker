@@ -40,6 +40,9 @@ export default async function Home() {
         <Link href="/workouts/new" className="btn dark">+ אימון חדש</Link>
       </div>
       <p className="sub">האימון הבא מסומן למעלה. סימון סטים ומשקלים נשמרים מיד.</p>
+      <Link href="/exercises" className="lib-link">
+        <span aria-hidden>📚</span> ספריית תרגילים <span className="meta">· דגשים, GIF ו-Shorts לכל תרגיל</span>
+      </Link>
 
       {list.length === 0 && (
         <div className="card empty">

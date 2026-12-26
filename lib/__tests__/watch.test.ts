@@ -127,6 +127,24 @@ describe("watchSession", () => {
     expect(w("13-0")).toMatchObject({ weight: 35 }); // plan default
   });
 
+  it("shows the library's shared cues plus the workout's note, without video lines", async () => {
+    fake.queue(
+      "select",
+      [{ id: 9, workoutId: 1, name: "כוח – שישי", startedAt: new Date("2026-12-01T06:00:00Z"), finishedAt: null }],
+      [
+        exRow({ id: 20, name: "ירך אחורית", kind: "check", sets: 1, tip: "old\nסרטון הדגמה: https://youtube.com/shorts/HhkHXsNL2qs", libraryId: 4, note: "רק בשישי" }),
+        exRow({ id: 21, name: "לא מקושר", tip: "גב ישר\nסרטון הדגמה: https://youtube.com/shorts/HhkHXsNL2qs", libraryId: null }),
+      ],
+      [],
+      [],
+      [],
+      [{ id: 4, userId: 1, name: "ירך אחורית", tip: "גב ישר", mediaId: null, shortUrl: "https://youtube.com/shorts/HhkHXsNL2qs" }],
+    );
+    const s = await watchSession(1, 9);
+    expect(s.steps.find((x) => x.exerciseId === 20)?.cues).toEqual(["גב ישר", "רק בשישי"]);
+    expect(s.steps.find((x) => x.exerciseId === 21)?.cues).toEqual(["גב ישר"]);
+  });
+
   it("is a 404 for another user's session", async () => {
     fake.queue("select", []);
     await expect(watchSession(2, 9)).rejects.toBeInstanceOf(WatchError);

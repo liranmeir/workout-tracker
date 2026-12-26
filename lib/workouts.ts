@@ -1,6 +1,7 @@
 import { and, eq, notInArray } from "drizzle-orm";
 import { db } from "./db";
-import { exercises, workouts } from "./schema";
+import { exercises, workouts, type LibraryEntry } from "./schema";
+import { cleanMediaId, ensureLibrary, entryFor, entryPatch, legacyTip, syncLegacy } from "./library";
 
 export type ExerciseInput = {
   id?: number;
@@ -10,9 +11,13 @@ export type ExerciseInput = {
   sets: number;
   reps: string;
   pair: string;
-  tip: string;
   defaultWeight: string;
-  mediaId: string;
+  /** Shared with every workout that has this exercise (the library). Undefined = keep what's saved. */
+  tip?: string;
+  mediaId?: string;
+  shortUrl?: string;
+  /** Extra cues for this workout only. Undefined = keep what's saved. */
+  note?: string;
 };
 
 export type WorkoutInput = {
@@ -33,6 +38,13 @@ export async function upsertWorkout(input: WorkoutInput, userId: number): Promis
   const rows = input.exercises.filter((e) => clean(e.name));
   if (rows.length === 0) return { error: "צריך לפחות תרגיל אחד" };
 
+  const patches = [];
+  for (const e of rows) {
+    const p = entryPatch({ tip: e.tip, mediaId: e.mediaId, shortUrl: e.shortUrl });
+    if ("error" in p) return p;
+    patches.push(p.patch);
+  }
+
   const day = input.dayOfWeek != null && input.dayOfWeek >= 0 && input.dayOfWeek <= 6 ? input.dayOfWeek : null;
   let workoutId = input.id;
   if (workoutId) {
@@ -48,35 +60,47 @@ export async function upsertWorkout(input: WorkoutInput, userId: number): Promis
     )[0].id;
   }
 
+  const lib = new Map([...(await ensureLibrary(userId)).values()].map((l) => [l.name, l]));
+
   // Rows without an id reuse an existing exercise with the same name, so history stays linked.
   const existing = await db()
-    .select({ id: exercises.id, name: exercises.name })
+    .select({ id: exercises.id, name: exercises.name, note: exercises.note })
     .from(exercises)
     .where(and(eq(exercises.workoutId, workoutId), eq(exercises.archived, false)));
   const byName = new Map(existing.map((e) => [e.name, e.id]));
   const validIds = new Set(existing.map((e) => e.id));
+  const notes = new Map(existing.map((e) => [e.id, e.note]));
 
   const keep: number[] = [];
+  const changed = new Map<number, LibraryEntry>();
   for (const [i, e] of rows.entries()) {
     const w = clean(e.defaultWeight).replace(",", ".");
+    const exName = clean(e.name);
+    const { entry, changed: didChange } = await entryFor(userId, lib, exName, patches[i]);
+    if (didChange) changed.set(entry.id, entry);
+    const id = e.id ?? byName.get(exName);
+    const isUpdate = !!id && (validIds.has(id) || !!e.id);
+    const note = e.note !== undefined ? orNull(e.note) : isUpdate ? (notes.get(id!) ?? null) : null;
     const values = {
       workoutId,
       section: clean(e.section) || "חלק עיקרי",
-      name: clean(e.name),
+      name: exName,
       kind: e.kind === "check" ? "check" : "sets",
       sets: e.kind === "check" ? 1 : Math.min(Math.max(Math.round(Number(e.sets) || 1), 1), 12),
       reps: clean(e.reps),
       pair: orNull(e.pair),
-      tip: orNull(e.tip),
       defaultWeight: w && Number.isFinite(Number(w)) ? w : null,
-      mediaId: /^[\w.()'-]+$/.test(clean(e.mediaId)) ? clean(e.mediaId) : null,
+      libraryId: entry.id,
+      note,
+      // Legacy copy for older deploys / rollback.
+      tip: legacyTip(entry.tip, note, entry.shortUrl),
+      mediaId: cleanMediaId(entry.mediaId),
       position: i,
       archived: false,
     };
-    const id = e.id ?? byName.get(values.name);
-    if (id && (validIds.has(id) || e.id)) {
-      await db().update(exercises).set(values).where(and(eq(exercises.id, id), eq(exercises.workoutId, workoutId)));
-      keep.push(id);
+    if (isUpdate) {
+      await db().update(exercises).set(values).where(and(eq(exercises.id, id!), eq(exercises.workoutId, workoutId)));
+      keep.push(id!);
     } else {
       keep.push((await db().insert(exercises).values(values).returning({ id: exercises.id }))[0].id);
     }
@@ -86,6 +110,9 @@ export async function upsertWorkout(input: WorkoutInput, userId: number): Promis
     .update(exercises)
     .set({ archived: true })
     .where(and(eq(exercises.workoutId, workoutId), notInArray(exercises.id, keep)));
+
+  // Other workouts with an edited exercise get the new shared tip/demo in their legacy copy too.
+  await syncLegacy([...changed.values()]);
 
   return { id: workoutId };
 }

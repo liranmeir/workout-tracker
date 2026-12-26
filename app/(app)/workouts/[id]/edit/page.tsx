@@ -5,6 +5,7 @@ import { exercises, workouts } from "@/lib/schema";
 import { requireUser } from "@/lib/auth";
 import WorkoutEditor from "@/components/WorkoutEditor";
 import { fmtWeight } from "@/lib/days";
+import { ensureLibrary, libraryLookup, resolveExercise } from "@/lib/library";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function EditWorkout({ params }: { params: Promise<{ id: st
   if (!Number.isInteger(id)) notFound();
   const [w] = await db().select().from(workouts).where(and(eq(workouts.id, id), eq(workouts.userId, userId)));
   if (!w || w.archived) notFound();
+  const find = libraryLookup(await ensureLibrary(userId));
   const exs = await db()
     .select()
     .from(exercises)
@@ -27,7 +29,9 @@ export default async function EditWorkout({ params }: { params: Promise<{ id: st
         name: w.name,
         dayOfWeek: w.dayOfWeek,
         note: w.note ?? "",
-        exercises: exs.map((e) => ({
+        exercises: exs.map((e) => {
+          const r = resolveExercise(e, find(e));
+          return {
           id: e.id,
           section: e.section,
           name: e.name,
@@ -35,10 +39,13 @@ export default async function EditWorkout({ params }: { params: Promise<{ id: st
           sets: e.sets,
           reps: e.reps,
           pair: e.pair ?? "",
-          tip: e.tip ?? "",
           defaultWeight: fmtWeight(e.defaultWeight) ?? "",
-          mediaId: e.mediaId ?? "",
-        })),
+          tip: r.sharedTip ?? "",
+          mediaId: r.mediaId ?? "",
+          shortUrl: r.shortUrl ?? "",
+          note: r.note ?? "",
+          };
+        }),
       }}
     />
   );

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "./db";
-import { exercises, sessions, setLogs, users, weightLogs, workouts } from "./schema";
+import { exerciseLibrary, exercises, sessions, setLogs, users, weightLogs, workouts } from "./schema";
+import { resolveExercise } from "./library";
 import { ownsSession, ownsWorkout } from "./access";
 import { DAYS, isDueOn, israelDateKey } from "./days";
 import { loadMoves, movesByWorkout } from "./moves";
@@ -101,9 +102,16 @@ export async function watchSession(userId: number, sessionId: number) {
   for (const r of prevRows) if (!prev.has(r.exerciseId)) prev.set(r.exerciseId, r.weight);
   const logged = new Map(weightRows.map((w) => [w.exerciseId, w.weight]));
 
+  // Shared cues from the exercise library (rows not linked yet keep their own tip).
+  const libIds = [...new Set(exs.map((e) => e.libraryId).filter((x): x is number => x != null))];
+  const lib = libIds.length
+    ? new Map((await db().select().from(exerciseLibrary).where(and(inArray(exerciseLibrary.id, libIds), eq(exerciseLibrary.userId, userId)))).map((l) => [l.id, l]))
+    : new Map();
+  const withCues = exs.map((e) => ({ ...e, tip: resolveExercise(e, e.libraryId != null ? lib.get(e.libraryId) : undefined).tip }));
+
   const num = (v: string | null | undefined) => (v == null ? null : Number(v));
   const done = new Set(doneRows.map((d) => `${d.exerciseId}-${d.setIndex}`));
-  const steps = buildSteps(exs).map((st) => {
+  const steps = buildSteps(withCues).map((st) => {
     const e = exs.find((x) => x.id === st.exerciseId)!;
     return {
       ...st,
